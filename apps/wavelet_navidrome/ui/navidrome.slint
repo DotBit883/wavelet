@@ -1,0 +1,14 @@
+import { AppScreen } from "@wavelet/widgets.slint";
+import { NavidromeState, NavidromeView } from "state.slint";
+import { LoginView } from "login.slint";
+import { LibraryView } from "library.slint";
+
+export component NavidromeScreen inherits AppScreen {
+    title: "Navidrome";
+    description: NavidromeState.view == NavidromeView.login
+        ? "Please login to Navidrome."
+        : "";   // the library shows its filter pills here instead
+
+    if NavidromeState.view == NavidromeView.login:   LoginView { }
+    if NavidromeState.view == NavidromeView.library: LibraryView { }
+}

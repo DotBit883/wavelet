@@ -1,0 +1,56 @@
+import { Theme } from "@wavelet/theme.slint";
+import { TextButton, TextField } from "@wavelet/widgets.slint";
+import { NavidromeState } from "state.slint";
+
+export component LoginView inherits Rectangle {
+    function submit() {
+        if (!NavidromeState.busy) {
+            NavidromeState.sign-in(server-address-field.text, username-field.text, password-field.text);
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+
+        VerticalLayout {
+            spacing: 13px;
+            padding-top: 127px;
+
+            server-address-field := TextField {
+                width: 650px;
+                placeholder: "Server Address";
+                accepted => { username-field.focus-input(); }
+            }
+
+            username-field := TextField {
+                width: 650px;
+                placeholder: "Username";
+                accepted => { password-field.focus-input(); }
+            }
+
+            password-field := TextField {
+                width: 650px;
+                placeholder: "Password";
+                password: true;
+                accepted => { root.submit(); }
+            }
+
+            TextButton {
+                width: 650px;
+                text: NavidromeState.busy ? "SIGNING IN…" : "LOGIN";
+                enabled: !NavidromeState.busy;
+                clicked => { root.submit(); }
+            }
+
+            Text {
+                text: NavidromeState.error;
+                color: #C3423F;
+                font-family: Theme.font;
+                font-size: 16px;
+                font-weight: 400;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

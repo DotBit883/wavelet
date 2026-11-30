@@ -53,6 +53,44 @@ export component PageArrow inherits Rectangle {
     }
 }
 
+export component AppBackArrow inherits Rectangle {
+    callback clicked();
+
+    width: 35px;
+    height: 35px;
+
+    Image {
+        source: @image-url("../assets/icons/arrow_left.svg");
+        width: 100%;
+        height: 100%;
+        colorize: touch.has-hover ? Theme.primary-strong : Theme.text;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A 35x35 icon button for app screen headers (search, profile, ...).
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+
+    width: 35px;
+    height: 35px;
+
+    Image {
+        source: root.icon;
+        width: 100%;
+        height: 100%;
+        colorize: touch.pressed || touch.has-hover ? Theme.primary-strong : Theme.text;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
 /// An app tile on the home screen.
 export component AppCard inherits Rectangle {
     in property <string> title;
@@ -104,23 +142,119 @@ export component AppCard inherits Rectangle {
 /// Plain text button.
 export component TextButton inherits Rectangle {
     in property <string> text;
+    in property <bool> enabled: true;
     callback clicked();
 
-    height: 48px;
-    border-radius: 24px;
+    height: 50px;
+    border-radius: 10px;
     background: touch.pressed ? Theme.primary-strong : Theme.primary;
+    opacity: root.enabled ? 1.0 : 0.5;
 
     Text {
         text: root.text;
         color: white;
         font-family: Theme.font;
-        font-size: 18px;
-        font-weight: 600;
+        font-size: 25px;
+        font-weight: 400;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
 
     touch := TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
+    }
+}
+
+/// The frame every app screen shares: back arrow, title and description at the
+/// top, with the app's own content as children. Apps use it by inheriting:
+///
+///     export component MyScreen inherits AppScreen {
+///         title: "My app";
+///         description: "What it does.";
+///         /* content, positioned in 800x480 coordinates */
+///     }
+export component AppScreen inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    callback back();
+
+    @children
+
+    AppBackArrow {
+        x: 31px;
+        y: 18px;
+        clicked => { root.back(); }
+    }
+
+    Text {
+        x: 90px;
+        y: 18px;
+        width: parent.width - self.x;
+        height: 35px;
+        text: root.title;
+        color: Theme.text;
+        font-family: Theme.font;
+        font-size: 32px;
+        font-weight: 400;
+    }
+
+    Text {
+        x: 90px;
+        y: 63px;
+        width: parent.width - self.x;
+        height: 20px;
+        text: root.description;
+        color: Theme.text;
+        font-family: Theme.font;
+        font-size: 16px;
+        font-weight: 300;
+    }
+}
+
+export component TextField inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    height: 50px;
+    border-radius: 10px;
+    border-width: 3px;
+    border-color: input.has-focus ? Theme.primary : Theme.dot;
+
+    // Behind the input, so tapping the margins also focuses it.
+    TouchArea {
+        clicked => { input.focus(); }
+    }
+
+    Text {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        text: root.placeholder;
+        visible: input.text == "";
+        color: Theme.text.with-alpha(0.5);
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 300;
+        vertical-alignment: center;
+    }
+
+    input := TextInput {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        color: Theme.text;
+        font-family: Theme.font;
+        font-size: 20px;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: root.password ? InputType.password : InputType.text;
+        accepted => { root.accepted(); }
     }
 }

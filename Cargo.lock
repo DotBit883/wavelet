@@ -2169,6 +2169,7 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
@@ -4718,7 +4719,19 @@ dependencies = [
  "mio",
  "pin-project-lite",
  "socket2",
+ "tokio-macros",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tokio-macros"
+version = "2.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -5198,6 +5211,7 @@ name = "wavelet_core"
 version = "0.1.0"
 dependencies = [
  "slint",
+ "wavelet_ui",
 ]
 
 [[package]]
@@ -5212,9 +5226,12 @@ dependencies = [
 name = "wavelet_navidrome"
 version = "0.1.0"
 dependencies = [
+ "image",
  "opensubsonic",
  "slint",
+ "tokio",
  "wavelet_core",
+ "wavelet_ui",
 ]
 
 [[package]]
@@ -5237,6 +5254,7 @@ dependencies = [
 name = "wavelet_ui"
 version = "0.1.0"
 dependencies = [
+ "slint",
  "slint-build",
 ]
 

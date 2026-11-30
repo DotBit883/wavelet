@@ -4,25 +4,30 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use slint::{ComponentHandle, Timer, TimerMode};
 use wavelet_core::app::App;
+use wavelet_ui::MainWindow;
 
 use shell::Shell;
-
-slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
     let apps: Vec<Box<dyn App>> = vec![
         // TODO (dot): Apple Music
         // TODO (dot): Deezer
-        Box::new(wavelet_jellyfin::JellyfinApp),
-        Box::new(wavelet_navidrome::NavidromeApp),
-        Box::new(wavelet_radiobrowser::RadioBrowserApp),
+        Box::new(wavelet_jellyfin::JellyfinApp::default()),
+        Box::new(wavelet_navidrome::NavidromeApp::default()),
+        Box::new(wavelet_radiobrowser::RadioBrowserApp::default()),
         // TODO (dot): Spotify
         // TODO (dot): Tidal
-        Box::new(wavelet_youtube_music::YoutubeMusicApp),
-        Box::new(wavelet_settings::SettingsApp),
+        Box::new(wavelet_youtube_music::YoutubeMusicApp::default()),
+        Box::new(wavelet_settings::SettingsApp::default()),
     ];
 
     let ui = MainWindow::new()?;
+
+    // Every app connects its own logic to its own screens.
+    for app in &apps {
+        app.attach(&ui);
+    }
+
     let shell = Rc::new(RefCell::new(Shell::new(apps)));
 
     // Wraps a callback: run `f` on the shell, then push the new state to the UI.

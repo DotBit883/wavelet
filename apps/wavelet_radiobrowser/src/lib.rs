@@ -5,6 +5,10 @@ use wavelet_core::app::{App, CardStyle, rgb, svg_icon};
 pub struct RadioBrowserApp;
 
 impl App for RadioBrowserApp {
+    fn id(&self) -> &'static str {
+        "radiobrowser"
+    }
+
     fn icon(&self) -> Image {
         svg_icon(include_bytes!("../assets/icon.svg"))
     }

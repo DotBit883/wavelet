@@ -1,4 +1,5 @@
 use slint::{Color, Image};
+use wavelet_ui::MainWindow;
 
 /// What an app looks like as a tile on the home screen.
 #[derive(Clone, Copy)]
@@ -42,11 +43,19 @@ impl CardStyle {
 }
 
 pub trait App {
+    /// Stable identifier, e.g. `"settings"`. The shell uses it to pick which
+    /// app's screen (from `apps/<crate>/ui`) to show.
+    fn id(&self) -> &'static str;
+
     fn icon(&self) -> Image;
 
     fn title(&self) -> String;
 
     fn card_style(&self) -> CardStyle;
+
+    /// Called once at startup. Connect this app's logic to its screens here,
+    /// e.g. `ui.global::<MyAppState>().on_something(...)`.
+    fn attach(&self, _ui: &MainWindow) {}
 }
 
 /// A color from `0xRRGGBB`.

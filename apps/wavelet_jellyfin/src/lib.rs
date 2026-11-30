@@ -5,6 +5,10 @@ use wavelet_core::app::{App, CardStyle, rgb, svg_icon};
 pub struct JellyfinApp;
 
 impl App for JellyfinApp {
+    fn id(&self) -> &'static str {
+        "jellyfin"
+    }
+
     fn icon(&self) -> Image {
         svg_icon(include_bytes!("../assets/icon.svg"))
     }

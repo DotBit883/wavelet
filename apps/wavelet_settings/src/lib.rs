@@ -5,6 +5,10 @@ use wavelet_core::app::{App, CardStyle, rgb, svg_icon};
 pub struct SettingsApp;
 
 impl App for SettingsApp {
+    fn id(&self) -> &'static str {
+        "settings"
+    }
+
     fn icon(&self) -> Image {
         svg_icon(include_bytes!("../assets/icon.svg"))
     }

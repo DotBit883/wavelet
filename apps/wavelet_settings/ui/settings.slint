@@ -1,0 +1,81 @@
+import { Theme } from "@wavelet/theme.slint";
+import { AppScreen } from "@wavelet/widgets.slint";
+
+component SettingsItem inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    callback clicked();
+
+    height: 41px;
+
+    Image {
+        source: @image-url("../assets/icon.svg");
+        x: 0px;
+        y: 5px;
+        width: 32px;
+        height: 32px;
+        colorize: touch.has-hover ? Theme.primary : Theme.text;
+    }
+
+    Text {
+        x: 57px;
+        y: 0px;
+        width: parent.width - self.x;
+        height: 24px;
+        text: root.title;
+        color: touch.has-hover ? Theme.primary : Theme.text;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 400;
+    }
+
+    Text {
+        x: 57px;
+        y: 24px;
+        width: parent.width - self.x;
+        height: 17px;
+        text: root.subtitle;
+        color: Theme.text;
+        font-family: Theme.font;
+        font-size: 14px;
+        font-weight: 300;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SettingsScreen inherits AppScreen {
+    title: "Settings";
+    description: "Change the settings for your Wavelet here.";
+
+    // Figma: rows at x=167, y=119, 66px apart.
+    VerticalLayout {
+        x: 167px;
+        y: 119px;
+        width: 466px;
+        spacing: 25px;
+
+        SettingsItem {
+            title: "General Settings";
+            subtitle: "Language Selection";
+        }
+        SettingsItem {
+            title: "Speaker Settings";
+            subtitle: "Wi-Fi, Bluetooth, Equalizer";
+        }
+        SettingsItem {
+            title: "Library";
+            subtitle: "Apps & Updates";
+        }
+        SettingsItem {
+            title: "Display";
+            subtitle: "Screen, Brightness, Screensaver, Clock";
+        }
+        SettingsItem {
+            title: "System";
+            subtitle: "TODO";
+        }
+    }
+}

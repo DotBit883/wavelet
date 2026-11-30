@@ -3,8 +3,7 @@ use std::time::{Duration, Instant};
 use jiff::ZonedDateTime;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use wavelet_core::app::App;
-
-use crate::{AppEntry, Clock, MainWindow, Screen};
+use wavelet_ui::{AppEntry, Clock, MainWindow, Screen};
 
 const APPS_PER_PAGE: usize = 4;
 
@@ -124,12 +123,12 @@ impl Shell {
         ui.set_page_count(self.page_count() as i32);
         ui.set_screen(self.screen);
 
-        let title = self
+        let open_app_id = self
             .open_app
             .and_then(|index| self.apps.get(index))
-            .map(|app| app.title())
+            .map(|app| app.id())
             .unwrap_or_default();
-        ui.set_open_app_title(title.into());
+        ui.set_open_app_id(open_app_id.into());
     }
 
     pub fn sync_clock(ui: &MainWindow) {

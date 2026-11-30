@@ -5,6 +5,10 @@ use wavelet_core::app::{App, CardStyle, rgb, svg_icon};
 pub struct YoutubeMusicApp;
 
 impl App for YoutubeMusicApp {
+    fn id(&self) -> &'static str {
+        "youtube-music"
+    }
+
     fn icon(&self) -> Image {
         svg_icon(include_bytes!("../assets/icon.svg"))
     }

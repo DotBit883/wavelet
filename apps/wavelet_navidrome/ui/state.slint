@@ -1,0 +1,37 @@
+// The contract between the Navidrome screens and the Navidrome logic
+// (apps/wavelet_navidrome/src). The UI reads properties and calls callbacks;
+// Rust handles the callbacks and writes the properties.
+
+export enum NavidromeView { login, library }
+
+export enum LibraryKind { album, artist, playlist }
+
+export enum LibraryFilter { all, albums, artists, playlists }
+
+export struct LibraryItem {
+    id: string,
+    kind: LibraryKind,
+    title: string,
+    /// e.g. "Album • Maroon 5", "Playlist", "Artist"
+    subtitle: string,
+    cover: image,
+}
+
+export global NavidromeState {
+    in-out property <NavidromeView> view: NavidromeView.login;
+
+    /// Everything in the library, as loaded.
+    in property <[LibraryItem]> all-items;
+    /// What the carousel shows: `all-items` narrowed by `filter` (kept up to date by Rust).
+    in property <[LibraryItem]> items;
+    in-out property <LibraryFilter> filter: LibraryFilter.all;
+
+    in property <string> error;
+    in property <bool> busy;
+
+    callback sign-in(string, string, string);   // server address, username, password
+    callback sign-out();
+    callback filter-changed(LibraryFilter);
+    callback search();
+    callback open(LibraryKind, string);          // kind, id
+}

@@ -1,5 +1,6 @@
-import { Theme } from "@wavelet/theme.slint";
-import { AppCard, PageArrow, PageDot } from "@wavelet/widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { AppCard, PageArrow, PageDot } from "widgets.slint";
 import { AppEntry, Clock } from "types.slint";
 
 component StatusBar inherits Rectangle {
@@ -31,17 +32,38 @@ component StatusBar inherits Rectangle {
         y: parent.height - self.height + 10px;
     }
 
-    // TODO (dot): quick settings
-    Text {
-        text: "\u{e145}  \u{e1ab}  \u{e620}";
-        color: Theme.text;
-        font-family: Theme.icon-font;
-        font-size: 23px;
+    // quick settings
+    HorizontalLayout {
         width: 120px;
         x: parent.width - 73px - self.width;
-        horizontal-alignment: right;
+        alignment: end;
         height: 23px;
         y: parent.height - self.height;
+        spacing: 5px;
+
+        // todo (dot): refresh?
+        Image {
+            source: Icons.refresh_cw;
+            colorize: Theme.text;
+            image-fit: contain;
+            height: 23px;
+        }
+
+        // volume
+        Image {
+            source: Icons.volume_2;
+            colorize: Theme.text;
+            image-fit: contain;
+            height: 23px;
+        }
+
+        // network
+        Image {
+            source: Icons.wifi;
+            colorize: Theme.text;
+            image-fit: contain;
+            height: 23px;
+        }
     }
 }
 
@@ -58,9 +80,13 @@ export component HomeScreen inherits Rectangle {
         padding-top: 40px;
         padding-bottom: 15px;
 
-        StatusBar { height: 32px; }
+        StatusBar {
+            height: 32px;
+        }
 
-        Rectangle { height: 59px; } // spacer
+        Rectangle {
+            height: 59px;
+        } // spacer
 
         // Cards, vertically centred in the remaining space.
         HorizontalLayout {
@@ -72,6 +98,7 @@ export component HomeScreen inherits Rectangle {
             // previous page button
             VerticalLayout {
                 alignment: center;
+
                 PageArrow {
                     shown: root.page > 0;
                     clicked => { root.previous(); }
@@ -99,6 +126,7 @@ export component HomeScreen inherits Rectangle {
             // next page button
             VerticalLayout {
                 alignment: center;
+
                 PageArrow {
                     right-aligned: true;
                     shown: root.page + 1 < root.page-count;
@@ -107,7 +135,9 @@ export component HomeScreen inherits Rectangle {
             }
         }
 
-        Rectangle { height: 23px; } // spacer
+        Rectangle {
+            height: 23px;
+        } // spacer
 
         // jump to page dot indicators
         HorizontalLayout {
@@ -120,6 +150,8 @@ export component HomeScreen inherits Rectangle {
             }
         }
 
-        Rectangle { height: 24px; } // spacer
+        Rectangle {
+            height: 24px;
+        } // spacer
     }
 }
