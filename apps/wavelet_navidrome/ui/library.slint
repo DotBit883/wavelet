@@ -1,4 +1,4 @@
-import { Theme } from "@wavelet/theme.slint";
+import { Theme, Motion } from "@wavelet/theme.slint";
 import { Icons } from "@wavelet/icons.slint";
 import { HomeStyle, NowPlaying } from "@wavelet/types.slint";
 import { MiniPlayer } from "@wavelet/mini_player.slint";
@@ -33,6 +33,9 @@ component ItemCard inherits Rectangle {
     height: 244px;
 
     property <bool> round: root.item.kind == LibraryKind.artist;
+
+    opacity: touch.pressed ? 0.75 : 1.0;
+    animate opacity { duration: Motion.press; easing: Motion.standard; }
 
     // Cover (gradient until the image arrives)
     Rectangle {
@@ -130,7 +133,7 @@ export component LibraryView inherits Rectangle {
             drop-shadow-blur: 6px;
             drop-shadow-offset-y: 1px;
             drop-shadow-color: Palette.shadow;
-            animate x { duration: 200ms; easing: ease-out; }
+            animate x { duration: Motion.quick; easing: Motion.standard; }
         }
 
         Segment { x: 4px;   y: 4px; width: 118px; height: 48px; text: "All"; selected: NavidromeState.filter == LibraryFilter.all; clicked => { root.select(LibraryFilter.all); } }

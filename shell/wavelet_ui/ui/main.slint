@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { AppEntry, Clock, HomeStyle, NowPlaying, ScreensaverStyle } from "types.slint";
 import { HomeScreen } from "home.slint";
 import { ScreensaverScreen } from "screensaver.slint";
@@ -27,16 +27,35 @@ export component MainWindow inherits Window {
     default-font-family: Theme.font;
 
     in property <Screen> screen: Screen.home;
-    in property <[AppEntry]> page-apps;
+    in property <[AppEntry]> apps;
     in property <int> page;
     in property <int> page-count;
     /// `App::id()` of the open app; selects which app screen is shown.
     in property <string> open-app-id;
 
+    // --- transitions ------------------------------------------------------
+    // 0 = home, 1 = an app is open. Animated, so apps zoom open from their tile
+    // and back into it; the home screen stays mounted underneath meanwhile.
+    property <float> app-progress: root.screen == Screen.app ? 1 : 0;
+    animate app-progress { duration: Motion.screen; easing: Motion.standard; }
+
+    // The app that was last opened; kept while the close animation plays.
+    property <string> shown-app-id;
+    changed open-app-id => {
+        if root.open-app-id != "" {
+            root.shown-app-id = root.open-app-id;
+        }
+    }
+
+    // Left edge of the tile that was tapped (home screen coordinates).
+    property <length> origin-x-left: 20px;
+
+    // 0 = awake, 1 = screensaver. The screensaver fades over the home screen.
+    property <float> saver-progress: root.screen == Screen.screensaver ? 1 : 0;
+    animate saver-progress { duration: 700ms; easing: Motion.standard; }
+
     // Any pointer or key input. Rust uses it to wake and to reset the idle timer.
     callback activity();
-    callback previous();
-    callback next();
     callback go-to(int);
     callback open-app(int);
     callback back();
@@ -53,10 +72,8 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.screen == Screen.screensaver: ScreensaverScreen { }
-
     // The home wallpaper fills the whole window, however big it is.
-    if root.screen == Screen.home: Image {
+    if root.saver-progress < 0.999: Image {
         source: HomeStyle.wallpaper;
         width: parent.width;
         height: parent.height;
@@ -71,33 +88,64 @@ export component MainWindow inherits Window {
         width: 800px;
         height: 480px;
 
-        if root.screen == Screen.home: HomeScreen {
-            page-apps: root.page-apps;
-            page: root.page;
-            page-count: root.page-count;
-            previous => { root.activity(); root.previous(); }
-            next => { root.activity(); root.next(); }
-            go-to(page) => { root.activity(); root.go-to(page); }
-            open-app(index) => { root.activity(); root.open-app(index); }
+        if root.saver-progress < 0.999: Rectangle {
+            // Dims as an app opens over it.
+            opacity: 1 - 0.5 * root.app-progress;
+
+            HomeScreen {
+                apps: root.apps;
+                page: root.page;
+                page-count: root.page-count;
+                go-to(page) => { root.activity(); root.go-to(page); }
+                opening-from(slot) => { root.origin-x-left = 20px + slot * 194px; }
+                open-app(index) => { root.activity(); root.open-app(index); }
+            }
         }
 
         // App screens. Each app's UI lives in its own crate (`apps/<name>/ui`);
         // the shell only decides which one to show, by the app's `id()`.
-        if root.screen == Screen.app && root.open-app-id == "jellyfin": JellyfinScreen {
-            back => { root.activity(); root.back(); }
+        // The app grows out of its tile: a window that expands from the tile's
+        // rectangle to the full screen while the app (which keeps its place
+        // underneath, as a mask reveal) fades in.
+        if root.app-progress > 0.001: Rectangle {
+            property <float> p: root.app-progress;
+            x: (1 - p) * root.origin-x-left;
+            y: (1 - p) * 120px;
+            width: 178px + p * (800px - 178px);
+            height: 156px + p * (480px - 156px);
+            clip: true;
+            border-radius: (1 - p) * 28px;
+            opacity: min(1.0, p * 3);
+
+            // Fixed 800x480 canvas, counter-offset so it never moves.
+            Rectangle {
+                x: -parent.x;
+                y: -parent.y;
+                width: 800px;
+                height: 480px;
+
+                if root.shown-app-id == "jellyfin": JellyfinScreen {
+                    back => { root.activity(); root.back(); }
+                }
+                if root.shown-app-id == "navidrome": NavidromeScreen {
+                    back => { root.activity(); root.back(); }
+                }
+                if root.shown-app-id == "radiobrowser": RadioBrowserScreen {
+                    back => { root.activity(); root.back(); }
+                }
+                if root.shown-app-id == "youtube-music": YoutubeMusicScreen {
+                    back => { root.activity(); root.back(); }
+                }
+                if root.shown-app-id == "settings": SettingsScreen {
+                    back => { root.activity(); root.back(); }
+                }
+            }
         }
-        if root.screen == Screen.app && root.open-app-id == "navidrome": NavidromeScreen {
-            back => { root.activity(); root.back(); }
-        }
-        if root.screen == Screen.app && root.open-app-id == "radiobrowser": RadioBrowserScreen {
-            back => { root.activity(); root.back(); }
-        }
-        if root.screen == Screen.app && root.open-app-id == "youtube-music": YoutubeMusicScreen {
-            back => { root.activity(); root.back(); }
-        }
-        if root.screen == Screen.app && root.open-app-id == "settings": SettingsScreen {
-            back => { root.activity(); root.back(); }
-        }
+    }
+
+    if root.saver-progress > 0.001: Rectangle {
+        opacity: root.saver-progress;
+        ScreensaverScreen { }
     }
 
     init => { focus.focus(); }

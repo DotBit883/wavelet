@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use jiff::ZonedDateTime;
@@ -22,6 +23,10 @@ pub struct Shell {
     page: usize,
     open_app: Option<usize>,
     last_activity: Instant,
+    /// The page whose tiles are currently in the UI. The tile model is only
+    /// rebuilt when the page changes, so unrelated updates (opening an app)
+    /// do not replay the tiles' entrance animation.
+    synced_apps: Cell<bool>,
 }
 
 impl Shell {
@@ -32,6 +37,7 @@ impl Shell {
             page: 0,
             open_app: None,
             last_activity: Instant::now(),
+            synced_apps: Cell::new(false),
         }
     }
 
@@ -64,16 +70,6 @@ impl Shell {
         false
     }
 
-    pub fn next_page(&mut self) -> bool {
-        let new = (self.page + 1).min(self.page_count() - 1);
-        std::mem::replace(&mut self.page, new) != new
-    }
-
-    pub fn previous_page(&mut self) -> bool {
-        let new = self.page.saturating_sub(1);
-        std::mem::replace(&mut self.page, new) != new
-    }
-
     pub fn go_to_page(&mut self, page: usize) -> bool {
         let new = page.min(self.page_count() - 1);
         std::mem::replace(&mut self.page, new) != new
@@ -99,31 +95,31 @@ impl Shell {
     // --- pushing state into the UI ----------------------------------------
 
     pub fn sync(&self, ui: &MainWindow) {
-        let first = self.page * APPS_PER_PAGE;
-        let page_apps: Vec<AppEntry> = self
-            .apps
-            .iter()
-            .enumerate()
-            .skip(first)
-            .take(APPS_PER_PAGE)
-            .map(|(index, app)| {
-                let style = app.card_style();
+        if !self.synced_apps.get() {
+            let apps: Vec<AppEntry> = self
+                .apps
+                .iter()
+                .enumerate()
+                .map(|(index, app)| {
+                    let style = app.card_style();
 
-                AppEntry {
-                    index: index as i32,
-                    title: app.title().into(),
-                    icon: app.icon(),
-                    gradient_angle: style.angle,
-                    start: style.start,
-                    end: style.end,
-                    end_position: style.end_position,
-                    foreground: style.foreground,
-                    icon_size: style.icon_size,
-                }
-            })
-            .collect();
+                    AppEntry {
+                        index: index as i32,
+                        title: app.title().into(),
+                        icon: app.icon(),
+                        gradient_angle: style.angle,
+                        start: style.start,
+                        end: style.end,
+                        end_position: style.end_position,
+                        foreground: style.foreground,
+                        icon_size: style.icon_size,
+                    }
+                })
+                .collect();
 
-        ui.set_page_apps(ModelRc::new(VecModel::from(page_apps)));
+            ui.set_apps(ModelRc::new(VecModel::from(apps)));
+            self.synced_apps.set(true);
+        }
         ui.set_page(self.page as i32);
         ui.set_page_count(self.page_count() as i32);
         ui.set_screen(self.screen);

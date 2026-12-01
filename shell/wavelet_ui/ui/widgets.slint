@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 
 /// Round page indicator. The visible dot is small, the touch area is larger.
 export component PageDot inherits Rectangle {
@@ -109,114 +109,129 @@ export component AppCard inherits Rectangle {
     in property <color> label-color: black;
     callback clicked();
 
+    /// Position on the page; staggers the entrance.
+    in property <int> slot: 0;
+
     width: 178px;
     height: 188px;
 
+    // Tiles ease in when the page is built: rise and fade, one after the other.
+    property <float> appear: 0;
+    init => { root.appear = 1; }
+    opacity: root.appear;
+    animate appear { duration: 520ms; delay: root.slot * 45ms; easing: Motion.standard; }
+
     property <length> card-height: root.names-below ? 156px : 188px;
 
-    // Shadow. Inset by 1px so the rectangle itself (it needs a fill to cast a
-    // shadow) is fully hidden behind the tile; its anti-aliased edge would
-    // otherwise show as a dark fringe around the rounded corners.
-    Rectangle {
-        x: 1px;
-        y: 1px;
-        width: 176px;
-        height: root.card-height - 2px;
-        border-radius: 27px;
-        background: root.end;
-        drop-shadow-offset-y: 8px;
-        drop-shadow-blur: 18px;
-        drop-shadow-color: #00001429;
-    }
+    // Rises into place as it fades in. (The software renderer cannot scale
+    // items, so motion is limited to position, size and opacity.)
+    pressable := Rectangle {
+        y: (1 - root.appear) * 16px;
 
-    // The tile, built in two opaque layers so the glossy rim is crisp on the
-    // rounded corners. (A gradient `border-color` renders as a stair-stepped band
-    // with a dark fringe there, and so does a translucent white layer on top of
-    // the tile: the edge pixels get covered twice.) Nothing here is clipped;
-    // each layer has its own rounded shape.
-    //   1. the rim: the tile gradient with the light tint already mixed in
-    //      (about 55% white at the start, 25% at the end, so it is brightest at
-    //      the top/start and fades toward the end)
-    //   2. the tile gradient, inset by the 2px rim width, on top of it
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: 178px;
-        height: root.card-height;
-        border-radius: 28px;
-        background: @linear-gradient(root.gradient-angle, root.start.mix(white, 0.55) 0%, root.end.mix(white, 0.25) root.end-position * 100%);
-    }
+        // Shadow. Inset by 1px so the rectangle itself (it needs a fill to cast a
+        // shadow) is fully hidden behind the tile; its anti-aliased edge would
+        // otherwise show as a dark fringe around the rounded corners.
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: 176px;
+            height: root.card-height - 2px;
+            border-radius: 27px;
+            background: root.end;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00001429;
+        }
 
-    Rectangle {
-        x: 2px;
-        y: 2px;
-        width: 174px;
-        height: root.card-height - 4px;
-        border-radius: 26px;
-        background: @linear-gradient(root.gradient-angle, root.start 0%, root.end root.end-position * 100%);
-    }
+        // The tile, built in two opaque layers so the glossy rim is crisp on the
+        // rounded corners. (A gradient `border-color` renders as a stair-stepped band
+        // with a dark fringe there, and so does a translucent white layer on top of
+        // the tile: the edge pixels get covered twice.) Nothing here is clipped;
+        // each layer has its own rounded shape.
+        //   1. the rim: the tile gradient with the light tint already mixed in
+        //      (about 55% white at the start, 25% at the end, so it is brightest at
+        //      the top/start and fades toward the end)
+        //   2. the tile gradient, inset by the 2px rim width, on top of it
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 178px;
+            height: root.card-height;
+            border-radius: 28px;
+            background: @linear-gradient(root.gradient-angle, root.start.mix(white, 0.55) 0%, root.end.mix(white, 0.25) root.end-position * 100%);
+        }
 
-    // Darkens the lower part so the name stays readable (names on the tile only).
-    Rectangle {
-        visible: !root.names-below;
-        x: 2px;
-        y: 2px;
-        width: 174px;
-        height: root.card-height - 4px;
-        border-radius: 26px;
-        background: @linear-gradient(180deg, #00000000 0%, #0000000a 45%, #00000057 100%);
-    }
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            width: 174px;
+            height: root.card-height - 4px;
+            border-radius: 26px;
+            background: @linear-gradient(root.gradient-angle, root.start 0%, root.end root.end-position * 100%);
+        }
 
-    Image {
-        source: root.icon;
-        colorize: root.foreground;
-        image-fit: contain;
-        width: root.names-below ? root.icon-size : root.icon-size * 67 / 90;
-        height: self.width;
-        x: (178px - self.width) / 2;
-        y: root.names-below ? (root.card-height - self.height) / 2 : 44px;
-    }
+        // Darkens the lower part so the name stays readable (names on the tile only).
+        Rectangle {
+            visible: !root.names-below;
+            x: 2px;
+            y: 2px;
+            width: 174px;
+            height: root.card-height - 4px;
+            border-radius: 26px;
+            background: @linear-gradient(180deg, #00000000 0%, #0000000a 45%, #00000057 100%);
+        }
 
-    Text {
-        visible: !root.names-below;
-        x: 0px;
-        y: 140px;
-        width: 178px;
-        height: 26px;
-        text: root.title;
-        color: root.foreground;
-        font-family: Theme.font;
-        font-size: 21px;
-        font-weight: 600;
-        horizontal-alignment: center;
-    }
+        Image {
+            source: root.icon;
+            colorize: root.foreground;
+            image-fit: contain;
+            width: root.names-below ? root.icon-size : root.icon-size * 67 / 90;
+            height: self.width;
+            x: (178px - self.width) / 2;
+            y: root.names-below ? (root.card-height - self.height) / 2 : 44px;
+        }
 
-    // Press/hover feedback: darken the tile.
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: 178px;
-        height: root.card-height;
-        border-radius: 28px;
-        background: touch.pressed ? #00000029 : (touch.has-hover ? #00000014 : transparent);
-    }
+        Text {
+            visible: !root.names-below;
+            x: 0px;
+            y: 140px;
+            width: 178px;
+            height: 26px;
+            text: root.title;
+            color: root.foreground;
+            font-family: Theme.font;
+            font-size: 21px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
 
-    Text {
-        visible: root.names-below;
-        x: 0px;
-        y: 164px;
-        width: parent.width;
-        height: 24px;
-        text: root.title;
-        color: root.label-color;
-        font-family: Theme.font;
-        font-size: 20px;
-        font-weight: 500;
-        horizontal-alignment: center;
-    }
+        // Press/hover feedback: darken the tile.
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 178px;
+            height: root.card-height;
+            border-radius: 28px;
+            background: touch.pressed ? #00000029 : (touch.has-hover ? #00000014 : transparent);
+        }
 
-    touch := TouchArea {
-        clicked => { root.clicked(); }
+        Text {
+            visible: root.names-below;
+            x: 0px;
+            y: 164px;
+            width: parent.width;
+            height: 24px;
+            text: root.title;
+            color: root.label-color;
+            font-family: Theme.font;
+            font-size: 20px;
+            font-weight: 500;
+            horizontal-alignment: center;
+        }
+
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+        }
     }
 }
 

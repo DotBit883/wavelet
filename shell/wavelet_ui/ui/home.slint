@@ -30,13 +30,13 @@ component HomeDot inherits Rectangle {
 }
 
 export component HomeScreen inherits Rectangle {
-    in property <[AppEntry]> page-apps;
+    in property <[AppEntry]> apps;
     in property <int> page;
     in property <int> page-count;
-    callback previous();
-    callback next();
     callback go-to(int);
     callback open-app(int);
+    /// The slot (0..3) of the tile about to open, so the app can zoom from it.
+    callback opening-from(int);
 
     // Everything below is positioned in 800x480 coordinates, as in Figma.
     // Children of a plain Rectangle are centred unless given x/y.
@@ -90,35 +90,105 @@ export component HomeScreen inherits Rectangle {
         colorize: HomeStyle.ink;
     }
 
-    // Swipe left/right to change page. The tiles are its children: Slint takes
-    // the gesture over from a tile's touch area once the pointer has moved far
-    // enough, and a plain tap still reaches the tile.
+    // --- paging ------------------------------------------------------------
+    // All tiles sit in one wide strip, 800px per page. The strip follows the
+    // finger while dragging, rubber-bands past the ends, and on release settles
+    // on a page using the flick velocity (like iOS's home screen).
+    property <length> page-width: 800px;
+    property <length> scroll-x: 0px;
+    property <bool> dragging: false;
+
+    // Finger tracking (velocity in px/ms, from successive samples).
+    property <length> last-x: 0px;
+    property <float> last-t: 0;
+    property <float> velocity: 0;
+
+    // The page the strip is closest to (drives the page dots while moving).
+    property <int> visual-page: clamp(round(-root.scroll-x / root.page-width), 0, max(0, root.page-count - 1));
+
+    animate scroll-x {
+        duration: root.dragging ? 0ms : 450ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    init => { root.scroll-x = -root.page * root.page-width; }
+    changed page => { root.scroll-x = -root.page * root.page-width; }
+
+    // Distance past the first/last page counts for only a third.
+    pure function resisted(x: length) -> length {
+        if (x > 0px) {
+            return x * 0.33;
+        }
+        if (x < -(root.page-count - 1) * root.page-width) {
+            return -(root.page-count - 1) * root.page-width + (x + (root.page-count - 1) * root.page-width) * 0.33;
+        }
+        return x;
+    }
+
+    /// Settle on `target`: tell the shell (which owns the current page) and
+    /// glide the strip there.
+    function snap(target: int) {
+        root.scroll-x = -target * root.page-width;
+        root.go-to(target);
+    }
+
     SwipeGestureHandler {
         x: 0px;
         y: 100px;
         width: parent.width;
         height: 250px;
-        handle-swipe-left: root.page + 1 < root.page-count;
-        handle-swipe-right: root.page > 0;
-        swiped => {
-            if (self.current-position.x < self.pressed-position.x) {
-                root.next();
-            } else {
-                root.previous();
+        handle-swipe-left: true;
+        handle-swipe-right: true;
+
+        moved => {
+            let now = animation-tick() / 1ms;
+            let dx = self.current-position.x - self.pressed-position.x;
+
+            if (!root.dragging) {
+                root.dragging = true;
+                root.last-x = self.current-position.x;
+                root.last-t = now;
+                root.velocity = 0;
+            } else if (now > root.last-t) {
+                // Smooth the velocity a little so one jittery sample doesn't decide.
+                let v = (self.current-position.x - root.last-x) / (now - root.last-t) / 1px;
+                root.velocity = root.velocity * 0.6 + v * 0.4;
+                root.last-x = self.current-position.x;
+                root.last-t = now;
             }
+
+            root.scroll-x = root.resisted(-root.page * root.page-width + dx);
+        }
+
+        swiped => {
+            let dx = self.current-position.x - self.pressed-position.x;
+            // Where the finger would stop if it kept coasting for 250ms.
+            let projected = dx + root.velocity * 250 * 1px;
+            let target = projected < -root.page-width * 0.3 ? root.page + 1
+                : (projected > root.page-width * 0.3 ? root.page - 1 : root.page);
+            root.dragging = false;
+            root.snap(clamp(target, 0, root.page-count - 1));
+        }
+
+        cancelled => {
+            root.dragging = false;
+            root.snap(root.page);
         }
 
         // App tiles (Figma: x=20, y=120, 16px apart; 118 when names are below).
-        // y is relative to this handler, which starts at y=100.
-        HorizontalLayout {
-            x: 20px;
-            y: HomeStyle.names-below ? 18px : 20px;
-            width: 760px;
-            height: 188px;
-            spacing: 16px;
-            alignment: start;
+        // y is relative to this handler, which starts at y=100. The strip is
+        // clipped to the screen so the other pages are not visible.
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            clip: true;
 
-            for app in root.page-apps: AppCard {
+            for app[i] in root.apps: AppCard {
+                x: root.scroll-x + floor(i / 4) * root.page-width + 20px + mod(i, 4) * 194px;
+                y: HomeStyle.names-below ? 18px : 20px;
+                slot: mod(i, 4);
                 title: app.title;
                 icon: app.icon;
                 gradient-angle: app.gradient-angle;
@@ -129,7 +199,10 @@ export component HomeScreen inherits Rectangle {
                 icon-size: app.icon-size;
                 names-below: HomeStyle.names-below;
                 label-color: HomeStyle.ink;
-                clicked => { root.open-app(app.index); }
+                clicked => {
+                    root.opening-from(mod(i, 4));
+                    root.open-app(app.index);
+                }
             }
         }
     }
@@ -143,7 +216,7 @@ export component HomeScreen inherits Rectangle {
         alignment: center;
 
         for i in root.page-count: HomeDot {
-            active: i == root.page;
+            active: i == root.visual-page;
             clicked => { root.go-to(i); }
         }
     }

@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { Icons } from "icons.slint";
 import { HomeStyle, NowPlaying } from "types.slint";
 
@@ -13,11 +13,13 @@ component PlayerButton inherits Rectangle {
 
     Image {
         source: root.icon;
-        width: 34px;
-        height: 34px;
+        // Shrinks a little while pressed.
+        width: touch.pressed ? 28px : 34px;
+        height: self.width;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        colorize: HomeStyle.ink.with-alpha(touch.pressed ? 0.55 : 1.0);
+        colorize: HomeStyle.ink;
+        animate width { duration: Motion.press; easing: Motion.standard; }
     }
 
     touch := TouchArea {

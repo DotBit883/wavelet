@@ -1,4 +1,4 @@
-import { Theme } from "@wavelet/theme.slint";
+import { Theme, Motion } from "@wavelet/theme.slint";
 import { HomeStyle } from "@wavelet/types.slint";
 import { Icons } from "@wavelet/icons.slint";
 
@@ -144,7 +144,7 @@ component Toggle inherits Rectangle {
     height: 38px;
     border-radius: 19px;
     background: root.on ? Palette.green : Palette.switch-off;
-    animate background { duration: 150ms; }
+    animate background { duration: Motion.quick; easing: Motion.standard; }
 
     Rectangle {
         x: root.on ? 28px : 2px;
@@ -156,7 +156,7 @@ component Toggle inherits Rectangle {
         drop-shadow-blur: 3px;
         drop-shadow-offset-y: 1px;
         drop-shadow-color: #00000033;
-        animate x { duration: 150ms; easing: ease-out; }
+        animate x { duration: Motion.quick; easing: Motion.standard; }
     }
 
     TouchArea {
@@ -275,6 +275,17 @@ export component SettingsScreen inherits Rectangle {
 
     background: Palette.background;
 
+    // Pages push in from the right, like a navigation stack: the list slides
+    // back a little (parallax) while the page glides over it.
+    property <string> detail-id;
+    changed page => {
+        if root.page != "main" {
+            root.detail-id = root.page;
+        }
+    }
+    property <float> detail-progress: root.page == "main" ? 0 : 1;
+    animate detail-progress { duration: Motion.screen; easing: Motion.standard; }
+
     function go-back() {
         if (root.page == "main") {
             root.back();
@@ -283,8 +294,9 @@ export component SettingsScreen inherits Rectangle {
         }
     }
 
-    if root.page == "main": Flickable {
-        x: 0px;
+    Flickable {
+        x: -root.detail-progress * 180px;
+        opacity: 1 - 0.6 * root.detail-progress;
         y: 82px;
         width: parent.width;
         height: parent.height - 82px;
@@ -357,95 +369,104 @@ export component SettingsScreen inherits Rectangle {
         }
     }
 
-    if root.page == "wifi": DetailPage {
-        title: "Wi-Fi";
-        description: "Connect your Wavelet to a Wi-Fi network.";
-        icon: Icons.wifi;
-        icon-color: Palette.blue;
+    if root.detail-progress > 0.001: Rectangle {
+        x: (1 - root.detail-progress) * parent.width;
+        width: parent.width;
+        height: parent.height;
+        background: Palette.background;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: #00000026;
 
-        Card {
-            SwitchRow {
-                title: "Wi-Fi";
-                on <=> root.wifi-on;
+        if root.detail-id == "wifi": DetailPage {
+            title: "Wi-Fi";
+            description: "Connect your Wavelet to a Wi-Fi network.";
+            icon: Icons.wifi;
+            icon-color: Palette.blue;
+
+            Card {
+                SwitchRow {
+                    title: "Wi-Fi";
+                    on <=> root.wifi-on;
+                }
             }
         }
-    }
 
-    if root.page == "ethernet": DetailPage {
-        title: "Ethernet";
-        description: "Connect your Wavelet to a wired network.";
-        icon: Icons.ethernet_port;
-        icon-color: Palette.blue;
+        if root.detail-id == "ethernet": DetailPage {
+            title: "Ethernet";
+            description: "Connect your Wavelet to a wired network.";
+            icon: Icons.ethernet_port;
+            icon-color: Palette.blue;
 
-        Card {
-            Row {
-                title: "Status";
-                value: "Connected";
-                dot: true;
-                chevron: false;
-                enabled: false;
+            Card {
+                Row {
+                    title: "Status";
+                    value: "Connected";
+                    dot: true;
+                    chevron: false;
+                    enabled: false;
+                }
+            }
+            Card {
+                Row {
+                    title: "Configure IPv4";
+                    value: "Using DHCP";
+                    separator: true;
+                }
+                Row {
+                    title: "IP address";
+                    value: "192.168.1.42";
+                    chevron: false;
+                    enabled: false;
+                }
             }
         }
-        Card {
-            Row {
-                title: "Configure IPv4";
-                value: "Using DHCP";
-                separator: true;
-            }
-            Row {
-                title: "IP address";
-                value: "192.168.1.42";
-                chevron: false;
-                enabled: false;
+
+        if root.detail-id == "general": DetailPage {
+            title: "General";
+            description: "Choose the language for your Wavelet.";
+            icon: @image-url("../assets/icon.svg");
+            icon-color: #8E8E93;
+
+            Card {
+                Row { title: "Language"; }
             }
         }
-    }
 
-    if root.page == "general": DetailPage {
-        title: "General";
-        description: "Choose the language for your Wavelet.";
-        icon: @image-url("../assets/icon.svg");
-        icon-color: #8E8E93;
+        if root.detail-id == "speaker": DetailPage {
+            title: "Speaker";
+            description: "Adjust the equalizer for your Wavelet.";
+            icon: Icons.volume_2;
+            icon-color: #FF2D55;
 
-        Card {
-            Row { title: "Language"; }
+            Card {
+                Row { title: "Equalizer"; }
+            }
         }
-    }
 
-    if root.page == "speaker": DetailPage {
-        title: "Speaker";
-        description: "Adjust the equalizer for your Wavelet.";
-        icon: Icons.volume_2;
-        icon-color: #FF2D55;
+        if root.detail-id == "library": DetailPage {
+            title: "Library";
+            description: "Manage your apps and updates.";
+            icon: @image-url("../assets/library.svg");
+            icon-color: #5856D6;
 
-        Card {
-            Row { title: "Equalizer"; }
+            Card {
+                Row { title: "Apps"; separator: true; }
+                Row { title: "Updates"; }
+            }
         }
-    }
 
-    if root.page == "library": DetailPage {
-        title: "Library";
-        description: "Manage your apps and updates.";
-        icon: @image-url("../assets/library.svg");
-        icon-color: #5856D6;
+        if root.detail-id == "display": DetailPage {
+            title: "Display";
+            description: "Adjust the screen, brightness, screensaver, and clock.";
+            icon: @image-url("../assets/display.svg");
+            icon-color: Palette.blue;
 
-        Card {
-            Row { title: "Apps"; separator: true; }
-            Row { title: "Updates"; }
-        }
-    }
-
-    if root.page == "display": DetailPage {
-        title: "Display";
-        description: "Adjust the screen, brightness, screensaver, and clock.";
-        icon: @image-url("../assets/display.svg");
-        icon-color: Palette.blue;
-
-        Card {
-            Row { title: "Screen"; separator: true; }
-            Row { title: "Brightness"; separator: true; }
-            Row { title: "Screensaver"; separator: true; }
-            Row { title: "Clock"; }
+            Card {
+                Row { title: "Screen"; separator: true; }
+                Row { title: "Brightness"; separator: true; }
+                Row { title: "Screensaver"; separator: true; }
+                Row { title: "Clock"; }
+            }
         }
     }
 
@@ -458,8 +479,9 @@ export component SettingsScreen inherits Rectangle {
         background: @linear-gradient(180deg, Palette.background 0%, Palette.background.transparentize(1) 100%);
     }
 
-    if root.page == "main": Text {
-        x: 200px;
+    Text {
+        opacity: 1 - root.detail-progress;
+        x: 200px - root.detail-progress * 60px;
         y: 30px;
         width: 400px;
         height: 36px;
@@ -484,6 +506,8 @@ export component SettingsScreen inherits Rectangle {
         drop-shadow-blur: 12px;
         drop-shadow-offset-y: 4px;
         drop-shadow-color: #0000001F;
+        opacity: back-touch.pressed ? 0.6 : 1.0;
+        animate opacity { duration: Motion.press; easing: Motion.standard; }
 
         Path {
             x: 21px;
@@ -500,7 +524,7 @@ export component SettingsScreen inherits Rectangle {
             commands: "M 9.4 1.6 L 1.6 11 L 9.4 20.4";
         }
 
-        TouchArea {
+        back-touch := TouchArea {
             clicked => { root.go-back(); }
         }
     }

@@ -22,3 +22,14 @@ export global Theme {
     /// The screensaver clock (M PLUS Rounded 1c; ExtraBold for the time, Medium for the date).
     out property <string> clock-font: "Rounded Mplus 1c";
 }
+
+/// Shared motion: iOS-style ease-out curve (fast start, long soft landing).
+export global Motion {
+    out property <easing> standard: cubic-bezier(0.32, 0.72, 0, 1);
+    /// Whole-screen transitions (opening an app, pushing a settings page).
+    out property <duration> screen: 420ms;
+    /// Small state changes (selection, toggles).
+    out property <duration> quick: 220ms;
+    /// Press feedback.
+    out property <duration> press: 140ms;
+}

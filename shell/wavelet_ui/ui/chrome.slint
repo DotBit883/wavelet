@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { HomeStyle } from "types.slint";
 import { MiniPlayer } from "mini_player.slint";
 
@@ -41,6 +41,8 @@ export component BackButton inherits Surface {
     width: 56px;
     height: 56px;
     border-radius: 28px;
+    opacity: touch.pressed ? 0.6 : 1.0;
+    animate opacity { duration: Motion.press; easing: Motion.standard; }
 
     Path {
         x: 21px;
@@ -57,7 +59,7 @@ export component BackButton inherits Surface {
         commands: "M 9.4 1.6 L 1.6 11 L 9.4 20.4";
     }
 
-    TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea { clicked => { root.clicked(); } }
 }
 
 /// The frame shared by the simple app screens: back button, centred title,

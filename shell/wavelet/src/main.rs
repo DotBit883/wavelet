@@ -46,8 +46,6 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     bind!(on_activity, |s| s.activity());
-    bind!(on_previous, |s| s.previous_page());
-    bind!(on_next, |s| s.next_page());
     bind!(on_go_to, |s, page| s.go_to_page(page as usize));
     bind!(on_open_app, |s, index| s.open_app(index as usize));
     bind!(on_back, |s| s.back());
