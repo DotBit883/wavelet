@@ -1,0 +1,116 @@
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { HomeStyle, NowPlaying } from "types.slint";
+
+component PlayerButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: 64px;
+    height: 64px;
+    opacity: root.enabled ? 1.0 : 0.3;
+
+    Image {
+        source: root.icon;
+        width: 34px;
+        height: 34px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: HomeStyle.ink.with-alpha(touch.pressed ? 0.55 : 1.0);
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The player bar at the bottom of the home screen and the music apps
+/// (Figma "Mini player", 760x88). Always shown: with nothing loaded it reads
+/// "Not Playing" and the buttons are dimmed.
+export component MiniPlayer inherits Rectangle {
+    width: 760px;
+    height: 88px;
+    border-radius: 28px;
+    background: HomeStyle.glass;
+    border-width: 1px;
+    border-color: HomeStyle.glass-edge;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #00000d1a;
+
+    // Artwork, or a placeholder with a music note
+    Rectangle {
+        x: 12px;
+        y: 12px;
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+        clip: true;
+        background: NowPlaying.active
+            ? HomeStyle.dot
+            : (HomeStyle.dark ? white.with-alpha(0.12) : black.with-alpha(0.08));
+
+        Image {
+            visible: NowPlaying.active;
+            source: NowPlaying.artwork;
+            width: 100%;
+            height: 100%;
+            image-fit: cover;
+        }
+
+        Image {
+            visible: !NowPlaying.active;
+            x: 14px;
+            y: 14px;
+            width: 36px;
+            height: 36px;
+            source: Icons.music;
+            colorize: HomeStyle.ink.with-alpha(HomeStyle.dark ? 0.45 : 0.40);
+        }
+    }
+
+    Text {
+        x: 92px;
+        y: NowPlaying.active ? 19px : 31px;
+        width: 500px;
+        height: 26px;
+        text: NowPlaying.active ? NowPlaying.title : "Not Playing";
+        color: HomeStyle.ink;
+        font-family: Theme.font;
+        font-size: 21px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        visible: NowPlaying.active;
+        x: 92px;
+        y: 46px;
+        width: 500px;
+        height: 24px;
+        text: NowPlaying.artist;
+        color: HomeStyle.ink-muted;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 400;
+        overflow: elide;
+    }
+
+    PlayerButton {
+        x: 612px;
+        y: 12px;
+        enabled: NowPlaying.active;
+        icon: NowPlaying.playing ? Icons.pause : Icons.play;
+        clicked => { NowPlaying.play-pause(); }
+    }
+
+    PlayerButton {
+        x: 684px;
+        y: 12px;
+        enabled: NowPlaying.active;
+        icon: Icons.skip_forward;
+        clicked => { NowPlaying.next(); }
+    }
+}

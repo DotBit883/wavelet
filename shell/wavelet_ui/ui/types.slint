@@ -9,11 +9,56 @@ export struct AppEntry {
     end: color,
     end-position: float,
     foreground: color,
+    /// Side of the icon's square box on the tile.
+    icon-size: length,
 }
 
 /// Formatted clock strings, pushed from Rust once per second.
 export global Clock {
-    in property <string> short-date;
-    in property <string> long-date;
+    /// e.g. "Sunday, November 22"
+    in property <string> date;
+    /// e.g. "1:44" (12-hour, no leading zero)
     in property <string> time;
+}
+
+/// Look of the screensaver (Figma: "Screensaver – Day" and "– Night").
+export global ScreensaverStyle {
+    /// Dim red clock instead of white, easy on the eyes in a dark room.
+    /// Rust switches it by the time of day.
+    in property <bool> night: false;
+
+    out property <color> time-color: root.night ? #DE3034 : #FFFFFF;
+    out property <color> date-color: root.night ? #B4282C : #AEAEB2;
+}
+
+/// Look of the home screen (Figma: "Home v4").
+export global HomeStyle {
+    /// Dark wallpaper and light text instead of the light variant.
+    in property <bool> dark: false;
+    /// Show app names under the tiles (the default) instead of on them.
+    in property <bool> names-below: true;
+
+    out property <image> wallpaper: root.dark
+        ? @image-url("../assets/wallpapers/home_dark.png")
+        : @image-url("../assets/wallpapers/home_light.png");
+    out property <color> ink: root.dark ? white : black;
+    out property <color> ink-soft: root.dark ? white.with-alpha(0.82) : black.with-alpha(0.70);
+    out property <color> ink-muted: root.dark ? white.with-alpha(0.78) : black.with-alpha(0.68);
+    out property <color> dot: root.dark ? white.with-alpha(0.38) : black.with-alpha(0.28);
+    out property <color> glass: root.dark ? white.with-alpha(0.14) : white.with-alpha(0.50);
+    out property <color> glass-edge: root.dark ? white.with-alpha(0.18) : white.with-alpha(0.60);
+}
+
+/// What the mini player on the home screen shows. Nothing writes to this yet;
+/// the player stays hidden until `active` is set.
+export global NowPlaying {
+    /// Something is loaded; otherwise the mini player reads "Not Playing".
+    in-out property <bool> active: false;
+    in-out property <bool> playing: false;
+    in-out property <string> title;
+    in-out property <string> artist;
+    in-out property <image> artwork;
+
+    callback play-pause();
+    callback next();
 }

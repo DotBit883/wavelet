@@ -1,5 +1,5 @@
 import { Theme } from "@wavelet/theme.slint";
-import { AppScreen, PageArrow, PageDot } from "@wavelet/widgets.slint";
+import { AppFrame, Palette } from "@wavelet/chrome.slint";
 
 export struct Station {
     name: string,
@@ -11,35 +11,43 @@ component StationCard inherits Rectangle {
     in property <image> logo;
     callback clicked();
 
-    width: 158px;
-    height: 207px;
-    border-radius: 10px;
-    clip: true;
-    background: @linear-gradient(135deg, #DF8900 0%, #D96D00 100%);
+    width: 176px;
+    height: 216px;
 
-    Image {
-        source: root.logo;
-        x: 35px;
-        y: 27px;
-        width: 88px;
-        height: 88px;
-        image-fit: contain;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 176px;
+        height: 176px;
+        border-radius: 16px;
+        clip: true;
+        background: @linear-gradient(180deg, #FFAE33 0%, #E8590C 100%);
+
+        Image {
+            source: root.logo;
+            x: 44px;
+            y: 44px;
+            width: 88px;
+            height: 88px;
+            image-fit: contain;
+        }
+
+        Rectangle {
+            background: touch.pressed ? #00000033 : (touch.has-hover ? #00000014 : transparent);
+        }
     }
 
     Text {
-        y: 126px;
+        x: 0px;
+        y: 186px;
         width: parent.width;
-        height: 23px;
+        height: 28px;
         text: root.name;
-        color: white;
+        color: Palette.text;
         font-family: Theme.font;
-        font-size: 19px;
-        font-weight: 300;
-        horizontal-alignment: center;
-    }
-
-    Rectangle {
-        background: touch.pressed ? #00000029 : (touch.has-hover ? #00000014 : transparent);
+        font-size: 20px;
+        font-weight: 600;
+        overflow: elide;
     }
 
     touch := TouchArea {
@@ -47,84 +55,57 @@ component StationCard inherits Rectangle {
     }
 }
 
-/// Grey placeholder shown while there are no stations to display.
+/// Placeholder shown while there are no stations to display.
 component SkeletonCard inherits Rectangle {
-    width: 158px;
-    height: 207px;
-    border-radius: 10px;
-    background: #D9D9D9;
+    width: 176px;
+    height: 216px;
+
+    Rectangle {
+        width: 176px;
+        height: 176px;
+        y: 0px;
+        border-radius: 16px;
+        background: Palette.bar;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 192px;
+        width: 120px;
+        height: 14px;
+        border-radius: 7px;
+        background: Palette.bar;
+    }
 }
 
-export component RadioBrowserScreen inherits AppScreen {
+export component RadioBrowserScreen inherits AppFrame {
     title: "RadioBrowser";
-    description: "Powered by RadioBrowser.";
 
     in property <[Station]> stations;
     callback play(int);
 
-    property <int> per-page: 4;
-    in-out property <int> page: 0;
-    property <int> page-count: max(1, ceil(stations.length / per-page));
-
-    // Same carousel geometry as the home screen (Figma: y=131, 207 tall).
-    HorizontalLayout {
-        y: 131px;
-        height: 207px;
-        padding-left: 14px;
-        padding-right: 13px;
-        spacing: 16px;
-
-        VerticalLayout {
-            alignment: center;
-            PageArrow {
-                shown: root.page > 0;
-                clicked => { root.page -= 1; }
-            }
-        }
-
-        // Cards are placed by index and slide with the page; the Rectangle
-        // clips whatever is on another page.
-        Rectangle {
-            horizontal-stretch: 1;
-            clip: true;
-
-            if root.stations.length == 0: Rectangle {
-                for i in root.per-page: SkeletonCard {
-                    x: i * 167px;
-                    y: 0px;
-                }
-            }
-
-            for station[i] in root.stations: StationCard {
-                x: (i - root.page * root.per-page) * 167px;
-                y: 0px;
-                name: station.name;
-                logo: station.logo;
-                animate x { duration: 250ms; easing: ease-out; }
-                clicked => { root.play(i); }
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            PageArrow {
-                right-aligned: true;
-                shown: root.page + 1 < root.page-count;
-                clicked => { root.page += 1; }
-            }
-        }
-    }
-
-    // Page dots (Figma: y=361, centred)
-    HorizontalLayout {
-        y: 361px;
+    // Same shelf geometry as the Navidrome library; drag sideways to scroll.
+    Flickable {
+        x: 0px;
+        y: 104px;
         width: parent.width;
-        height: 16px;
-        alignment: center;
+        height: 250px;
+        content-width: max(self.width, 20px + max(4, root.stations.length) * 190px + 10px);
+        content-height: self.height;
 
-        for i in root.page-count: PageDot {
-            active: i == root.page;
-            clicked => { root.page = i; }
+        if root.stations.length == 0: Rectangle {
+            for i in 4: SkeletonCard {
+                x: 20px + i * 190px;
+                y: 0px;
+            }
+        }
+
+        for station[i] in root.stations: StationCard {
+            x: 20px + i * 190px;
+            y: 0px;
+            name: station.name;
+            logo: station.logo;
+            clicked => { root.play(i); }
         }
     }
 }

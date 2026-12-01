@@ -1,5 +1,6 @@
 mod service;
 
+use std::{cell::RefCell, rc::Rc};
 use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicU64, Ordering},
@@ -11,7 +12,7 @@ use slint::{
 use tokio::runtime::Runtime;
 use wavelet_core::app::{App, CardStyle, rgb, svg_icon};
 use wavelet_ui::{
-    LibraryFilter, LibraryItem, LibraryKind, MainWindow, NavidromeState, NavidromeView,
+    LibraryFilter, LibraryItem, LibraryKind, MainWindow, NavidromeState, NavidromeView, NowPlaying,
 };
 
 use service::{Cover, Item, Kind};
@@ -36,7 +37,7 @@ impl App for NavidromeApp {
     }
 
     fn card_style(&self) -> CardStyle {
-        CardStyle::gradient(240.0, rgb(0x3DA9FC), rgb(0x0B5FD1), rgb(0xFFFFFF))
+        CardStyle::gradient(180.0, rgb(0x4FB4FF), rgb(0x1459D9), rgb(0xFFFFFF)).with_icon_size(76.0)
     }
 
     fn attach(&self, ui: &MainWindow) {
@@ -103,9 +104,61 @@ impl App for NavidromeApp {
             }
         });
 
-        // TODO: search, and opening an item (album tracks, artist, playlist), then playback.
+        // TODO: search, album/artist/playlist screens, and real audio output.
+        // Until playback exists, opening an item loads it into the mini player
+        // as the current "track"; Next moves to the following item in the list.
         state.on_search(|| {});
-        state.on_open(|_kind, _id| {});
+
+        let current = Rc::new(RefCell::new(String::new()));
+
+        state.on_open({
+            let ui = ui.as_weak();
+            let current = current.clone();
+
+            move |_kind, id| {
+                let Some(window) = ui.upgrade() else { return };
+                let items = window.global::<NavidromeState>().get_all_items();
+
+                if let Some(item) = items.iter().find(|item| item.id == id) {
+                    *current.borrow_mut() = id.to_string();
+                    show_now_playing(&window.global::<NowPlaying>(), &item);
+                }
+            }
+        });
+
+        let now_playing = ui.global::<NowPlaying>();
+
+        now_playing.on_play_pause({
+            let ui = ui.as_weak();
+
+            move || {
+                if let Some(window) = ui.upgrade() {
+                    let now_playing = window.global::<NowPlaying>();
+                    now_playing.set_playing(!now_playing.get_playing());
+                }
+            }
+        });
+
+        now_playing.on_next({
+            let ui = ui.as_weak();
+
+            move || {
+                let Some(window) = ui.upgrade() else { return };
+                let items = window.global::<NavidromeState>().get_items();
+                let count = items.row_count();
+                if count == 0 {
+                    return;
+                }
+
+                let position = items.iter().position(|item| item.id.as_str() == current.borrow().as_str());
+                let following = position.map_or(0, |i| (i + 1) % count);
+
+                if let Some(item) = items.row_data(following) {
+                    *current.borrow_mut() = item.id.to_string();
+                    show_now_playing(&window.global::<NowPlaying>(), &item);
+                }
+            }
+        });
     }
 }
 
@@ -202,4 +255,16 @@ fn set_cover(state: &NavidromeState, index: usize, cover: Cover) {
 
     item.cover = Image::from_rgba8(pixels);
     items.set_row_data(index, item);
+}
+
+/// Loads `item` into the mini player. The artist line is the part of the
+/// subtitle after the bullet ("Album • Maroon 5"), or the whole subtitle.
+fn show_now_playing(now_playing: &NowPlaying, item: &LibraryItem) {
+    let artist = item.subtitle.rsplit('•').next().unwrap_or("").trim();
+
+    now_playing.set_title(item.title.clone());
+    now_playing.set_artist(artist.into());
+    now_playing.set_artwork(item.cover.clone());
+    now_playing.set_playing(true);
+    now_playing.set_active(true);
 }

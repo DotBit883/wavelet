@@ -91,7 +91,9 @@ export component IconButton inherits Rectangle {
     }
 }
 
-/// An app tile on the home screen.
+/// An app tile on the home screen (Figma: "Home v4"): 178px wide, a vertical
+/// gradient with the icon and, by default, the name on the tile. With
+/// `names-below` the tile is shorter and the name sits underneath it.
 export component AppCard inherits Rectangle {
     in property <string> title;
     in property <image> icon;
@@ -100,38 +102,117 @@ export component AppCard inherits Rectangle {
     in property <color> end;
     in property <float> end-position: 1;
     in property <color> foreground;
+    /// Icon box with the name below; on the tile (smaller) it is scaled to 67/90 of this.
+    in property <length> icon-size: 90px;
+    in property <bool> names-below: false;
+    /// Name color when `names-below` is set (on a wallpaper, not on the tile).
+    in property <color> label-color: black;
     callback clicked();
 
-    width: 158px;
-    height: 207px;
-    border-radius: 10px;
-    clip: true;
-    background: @linear-gradient(root.gradient-angle, root.start 0%, root.end root.end-position * 100%);
+    width: 178px;
+    height: 188px;
 
-    VerticalLayout {
-        alignment: center;
-        spacing: 37px;
+    property <length> card-height: root.names-below ? 156px : 188px;
 
-        Image {
-            source: root.icon;
-            colorize: root.foreground;
-            image-fit: contain;
-            height: 64px;
-        }
-
-        Text {
-            text: root.title;
-            color: root.foreground;
-            font-family: Theme.font;
-            font-size: 18px;
-            font-weight: 500;
-            horizontal-alignment: center;
-        }
+    // Shadow. Inset by 1px so the rectangle itself (it needs a fill to cast a
+    // shadow) is fully hidden behind the tile; its anti-aliased edge would
+    // otherwise show as a dark fringe around the rounded corners.
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: 176px;
+        height: root.card-height - 2px;
+        border-radius: 27px;
+        background: root.end;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: #00001429;
     }
 
-    // Press/hover feedback: darken the card.
+    // The tile, built in two opaque layers so the glossy rim is crisp on the
+    // rounded corners. (A gradient `border-color` renders as a stair-stepped band
+    // with a dark fringe there, and so does a translucent white layer on top of
+    // the tile: the edge pixels get covered twice.) Nothing here is clipped;
+    // each layer has its own rounded shape.
+    //   1. the rim: the tile gradient with the light tint already mixed in
+    //      (about 55% white at the start, 25% at the end, so it is brightest at
+    //      the top/start and fades toward the end)
+    //   2. the tile gradient, inset by the 2px rim width, on top of it
     Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 178px;
+        height: root.card-height;
+        border-radius: 28px;
+        background: @linear-gradient(root.gradient-angle, root.start.mix(white, 0.55) 0%, root.end.mix(white, 0.25) root.end-position * 100%);
+    }
+
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: 174px;
+        height: root.card-height - 4px;
+        border-radius: 26px;
+        background: @linear-gradient(root.gradient-angle, root.start 0%, root.end root.end-position * 100%);
+    }
+
+    // Darkens the lower part so the name stays readable (names on the tile only).
+    Rectangle {
+        visible: !root.names-below;
+        x: 2px;
+        y: 2px;
+        width: 174px;
+        height: root.card-height - 4px;
+        border-radius: 26px;
+        background: @linear-gradient(180deg, #00000000 0%, #0000000a 45%, #00000057 100%);
+    }
+
+    Image {
+        source: root.icon;
+        colorize: root.foreground;
+        image-fit: contain;
+        width: root.names-below ? root.icon-size : root.icon-size * 67 / 90;
+        height: self.width;
+        x: (178px - self.width) / 2;
+        y: root.names-below ? (root.card-height - self.height) / 2 : 44px;
+    }
+
+    Text {
+        visible: !root.names-below;
+        x: 0px;
+        y: 140px;
+        width: 178px;
+        height: 26px;
+        text: root.title;
+        color: root.foreground;
+        font-family: Theme.font;
+        font-size: 21px;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+
+    // Press/hover feedback: darken the tile.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 178px;
+        height: root.card-height;
+        border-radius: 28px;
         background: touch.pressed ? #00000029 : (touch.has-hover ? #00000014 : transparent);
+    }
+
+    Text {
+        visible: root.names-below;
+        x: 0px;
+        y: 164px;
+        width: parent.width;
+        height: 24px;
+        text: root.title;
+        color: root.label-color;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 500;
+        horizontal-alignment: center;
     }
 
     touch := TouchArea {
@@ -191,7 +272,9 @@ export component AppScreen inherits Rectangle {
         x: 90px;
         y: 18px;
         width: parent.width - self.x;
-        height: 35px;
+        // Figma's box is 35px, but the font's line box is taller and Slint clips
+        // text to its box, which cut off descenders (the g in "Settings").
+        height: 40px;
         text: root.title;
         color: Theme.text;
         font-family: Theme.font;

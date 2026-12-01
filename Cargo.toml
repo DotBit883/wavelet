@@ -15,3 +15,21 @@ slint = { version = "1.19.1", default-features = false, features = [
 ] }
 slint-build = "1.19.1"
 jiff = "1.0.3"
+
+# Dependencies (above all Slint's software renderer) are built like a release
+# build even in debug builds. Unoptimized, a home-screen frame takes tens of
+# milliseconds, which makes resizing the window stutter. Debug assertions and
+# overflow checks stay on in `dev` unless turned off here, and the renderer's
+# per-pixel loops pay for them. Your own crates stay unoptimized, so
+# incremental builds are still quick.
+[profile.dev.package."*"]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+debug = false
+
+# The Slint-generated UI code lives in this workspace crate; build it the same way.
+[profile.dev.package.wavelet_ui]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false

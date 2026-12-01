@@ -18,6 +18,6 @@ impl App for YoutubeMusicApp {
     }
 
     fn card_style(&self) -> CardStyle {
-        CardStyle::solid(rgb(0xFF0033), rgb(0xFFFFFF))
+        CardStyle::gradient(180.0, rgb(0xFF4D63), rgb(0xE0002A), rgb(0xFFFFFF)).with_icon_size(77.0)
     }
 }

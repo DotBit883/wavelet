@@ -3,12 +3,16 @@ use std::time::{Duration, Instant};
 use jiff::ZonedDateTime;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use wavelet_core::app::App;
-use wavelet_ui::{AppEntry, Clock, MainWindow, Screen};
+use wavelet_ui::{AppEntry, Clock, MainWindow, Screen, ScreensaverStyle};
 
 const APPS_PER_PAGE: usize = 4;
 
 /// How long without input before the home screen gives way to the screensaver.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The screensaver clock turns dim red from 22:00 until 07:00.
+const NIGHT_STARTS_AT_HOUR: i8 = 22;
+const NIGHT_ENDS_AT_HOUR: i8 = 7;
 
 /// Application state and navigation logic. The UI itself lives in `ui/*.slint`;
 /// after every change, `sync` pushes the relevant state into it.
@@ -114,6 +118,7 @@ impl Shell {
                     end: style.end,
                     end_position: style.end_position,
                     foreground: style.foreground,
+                    icon_size: style.icon_size,
                 }
             })
             .collect();
@@ -135,8 +140,11 @@ impl Shell {
         let now = ZonedDateTime::now();
         let clock = ui.global::<Clock>();
 
-        clock.set_short_date(now.strftime("%a, %b %d").to_string().into());
-        clock.set_long_date(now.strftime("%a, %B %d").to_string().into());
-        clock.set_time(now.strftime("%I:%M").to_string().into());
+        clock.set_date(now.strftime("%A, %B %-d").to_string().into());
+        clock.set_time(now.strftime("%-I:%M").to_string().into());
+
+        let hour = now.hour();
+        let night = hour >= NIGHT_STARTS_AT_HOUR || hour < NIGHT_ENDS_AT_HOUR;
+        ui.global::<ScreensaverStyle>().set_night(night);
     }
 }

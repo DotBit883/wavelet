@@ -1,0 +1,13 @@
+M PLUS Rounded 1c (the "Rounded Mplus 1c" font)
+
+Copyright 2016 The Rounded M+ Project Authors.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+The license is available with a FAQ at: https://openfontlicense.org/
+
+Source: https://github.com/google/fonts/tree/main/ofl/mplusrounded1c
+
+The files in this folder (mplus_rounded_1c_extrabold.ttf and
+mplus_rounded_1c_medium.ttf) are subsets of the original fonts, reduced to
+Latin letters, digits and punctuation to keep the app small. The family name
+is unchanged. Used for the screensaver clock.

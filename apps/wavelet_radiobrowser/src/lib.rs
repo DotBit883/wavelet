@@ -18,6 +18,6 @@ impl App for RadioBrowserApp {
     }
 
     fn card_style(&self) -> CardStyle {
-        CardStyle::gradient(150.0, rgb(0x44A2A1), rgb(0x23263E), rgb(0xFFFFFF)).ending_at(0.45)
+        CardStyle::gradient(180.0, rgb(0xFFAE33), rgb(0xE8590C), rgb(0xFFFFFF)).with_icon_size(90.0)
     }
 }

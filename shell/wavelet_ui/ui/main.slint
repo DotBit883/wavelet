@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { AppEntry, Clock } from "types.slint";
+import { AppEntry, Clock, HomeStyle, NowPlaying, ScreensaverStyle } from "types.slint";
 import { HomeScreen } from "home.slint";
 import { ScreensaverScreen } from "screensaver.slint";
 import { JellyfinScreen } from "@wavelet_jellyfin/jellyfin.slint";
@@ -9,7 +9,7 @@ import { RadioBrowserScreen } from "@wavelet_radiobrowser/radiobrowser.slint";
 import { YoutubeMusicScreen } from "@wavelet_youtube_music/youtube_music.slint";
 import { SettingsScreen } from "@wavelet_settings/settings.slint";
 
-export { AppEntry, Clock }
+export { AppEntry, Clock, HomeStyle, NowPlaying, ScreensaverStyle }
 
 // Per-app globals, structs and enums that the app crates use from Rust.
 export { LibraryFilter, LibraryItem, LibraryKind, NavidromeState, NavidromeView }
@@ -17,8 +17,12 @@ export enum Screen { screensaver, home, app }
 
 export component MainWindow inherits Window {
     title: "wavelet";
-    width: 800px;
-    height: 480px;
+    // Resizable, but never smaller than the 800x480 the screens are designed
+    // for. (Setting `width`/`height` directly would make the size fixed.)
+    preferred-width: 800px;
+    preferred-height: 480px;
+    min-width: 800px;
+    min-height: 480px;
     background: Theme.background;
     default-font-family: Theme.font;
 
@@ -51,32 +55,49 @@ export component MainWindow inherits Window {
 
     if root.screen == Screen.screensaver: ScreensaverScreen { }
 
-    if root.screen == Screen.home: HomeScreen {
-        page-apps: root.page-apps;
-        page: root.page;
-        page-count: root.page-count;
-        previous => { root.activity(); root.previous(); }
-        next => { root.activity(); root.next(); }
-        go-to(page) => { root.activity(); root.go-to(page); }
-        open-app(index) => { root.activity(); root.open-app(index); }
+    // The home wallpaper fills the whole window, however big it is.
+    if root.screen == Screen.home: Image {
+        source: HomeStyle.wallpaper;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
     }
 
-    // App screens. Each app's UI lives in its own crate (`apps/<name>/ui`);
-    // the shell only decides which one to show, by the app's `id()`.
-    if root.screen == Screen.app && root.open-app-id == "jellyfin": JellyfinScreen {
-        back => { root.activity(); root.back(); }
-    }
-    if root.screen == Screen.app && root.open-app-id == "navidrome": NavidromeScreen {
-        back => { root.activity(); root.back(); }
-    }
-    if root.screen == Screen.app && root.open-app-id == "radiobrowser": RadioBrowserScreen {
-        back => { root.activity(); root.back(); }
-    }
-    if root.screen == Screen.app && root.open-app-id == "youtube-music": YoutubeMusicScreen {
-        back => { root.activity(); root.back(); }
-    }
-    if root.screen == Screen.app && root.open-app-id == "settings": SettingsScreen {
-        back => { root.activity(); root.back(); }
+    // The screens are laid out in 800x480 coordinates (as in Figma). In a larger
+    // window that area stays centred; the space around it shows the background.
+    Rectangle {
+        x: (parent.width - 800px) / 2;
+        y: (parent.height - 480px) / 2;
+        width: 800px;
+        height: 480px;
+
+        if root.screen == Screen.home: HomeScreen {
+            page-apps: root.page-apps;
+            page: root.page;
+            page-count: root.page-count;
+            previous => { root.activity(); root.previous(); }
+            next => { root.activity(); root.next(); }
+            go-to(page) => { root.activity(); root.go-to(page); }
+            open-app(index) => { root.activity(); root.open-app(index); }
+        }
+
+        // App screens. Each app's UI lives in its own crate (`apps/<name>/ui`);
+        // the shell only decides which one to show, by the app's `id()`.
+        if root.screen == Screen.app && root.open-app-id == "jellyfin": JellyfinScreen {
+            back => { root.activity(); root.back(); }
+        }
+        if root.screen == Screen.app && root.open-app-id == "navidrome": NavidromeScreen {
+            back => { root.activity(); root.back(); }
+        }
+        if root.screen == Screen.app && root.open-app-id == "radiobrowser": RadioBrowserScreen {
+            back => { root.activity(); root.back(); }
+        }
+        if root.screen == Screen.app && root.open-app-id == "youtube-music": YoutubeMusicScreen {
+            back => { root.activity(); root.back(); }
+        }
+        if root.screen == Screen.app && root.open-app-id == "settings": SettingsScreen {
+            back => { root.activity(); root.back(); }
+        }
     }
 
     init => { focus.focus(); }

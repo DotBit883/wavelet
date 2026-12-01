@@ -12,7 +12,14 @@ pub struct CardStyle {
     pub end_position: f32,
     /// Color of the icon and title.
     pub foreground: Color,
+    /// Size of the icon's square box on the tile, in pixels. Icons fill their
+    /// box differently (a gear has padding, a disc doesn't), so tune this per
+    /// app until the glyphs look equally big.
+    pub icon_size: f32,
 }
+
+/// Default icon box on a tile, in pixels.
+pub const DEFAULT_ICON_SIZE: f32 = 90.0;
 
 impl CardStyle {
     pub fn solid(background: Color, foreground: Color) -> Self {
@@ -22,6 +29,7 @@ impl CardStyle {
             end: background,
             end_position: 1.0,
             foreground,
+            icon_size: DEFAULT_ICON_SIZE,
         }
     }
 
@@ -32,7 +40,14 @@ impl CardStyle {
             end,
             end_position: 1.0,
             foreground,
+            icon_size: DEFAULT_ICON_SIZE,
         }
+    }
+
+    /// Size of the icon's box on the tile, in pixels.
+    pub fn with_icon_size(mut self, size: f32) -> Self {
+        self.icon_size = size;
+        self
     }
 
     /// Reach `end` at `position` (0.0-1.0) instead of at the far edge.

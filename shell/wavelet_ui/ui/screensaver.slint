@@ -1,27 +1,46 @@
 import { Theme } from "theme.slint";
-import { Clock } from "types.slint";
+import { Clock, ScreensaverStyle } from "types.slint";
 
+/// Black screen with a huge clock (Figma: 800x480). The black fills the whole
+/// window; the clock stays centred at its designed size.
 export component ScreensaverScreen inherits Rectangle {
-    VerticalLayout {
-        alignment: center;
-        spacing: 20px;
+    background: black;
 
+    Rectangle {
+        x: (parent.width - 800px) / 2;
+        y: (parent.height - 480px) / 2;
+        width: 800px;
+        height: 480px;
+
+        // Date: a 800x98 box at y=72, text centred in it
         Text {
-            text: Clock.long-date;
-            color: Theme.text;
-            font-family: Theme.font;
-            font-size: 40px;
-            font-weight: 600;
+            x: 0px;
+            y: 72px;
+            width: 800px;
+            height: 98px;
+            text: Clock.date;
+            color: ScreensaverStyle.date-color;
+            font-family: Theme.clock-font;
+            font-size: 37px;
+            font-weight: 500;
             horizontal-alignment: center;
+            vertical-alignment: center;
         }
 
+        // Time: a 800x197 box at y=170, text centred in it (letter-spacing -6%)
         Text {
+            x: 0px;
+            y: 170px;
+            width: 800px;
+            height: 197px;
             text: Clock.time;
-            color: Theme.text;
-            font-family: Theme.font;
-            font-size: 220px;
-            font-weight: 600;
+            color: ScreensaverStyle.time-color;
+            font-family: Theme.clock-font;
+            font-size: 255px;
+            font-weight: 800;
+            letter-spacing: -15.3px;
             horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 }

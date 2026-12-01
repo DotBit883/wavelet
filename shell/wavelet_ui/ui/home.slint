@@ -1,69 +1,31 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { AppCard, PageArrow, PageDot } from "widgets.slint";
-import { AppEntry, Clock } from "types.slint";
+import { AppCard } from "widgets.slint";
+import { AppEntry, Clock, HomeStyle } from "types.slint";
+import { MiniPlayer } from "mini_player.slint";
 
-component StatusBar inherits Rectangle {
-    height: 32px;
+/// One page-control dot. 24px wide: the 10px dot plus the 14px gap in Figma.
+/// The touch area is taller than the dot (44px) so it is easy to hit.
+component HomeDot inherits Rectangle {
+    in property <bool> active;
+    callback clicked();
 
-    // date
-    Text {
-        text: Clock.short-date;
-        color: Theme.text;
-        font-family: Theme.font;
-        font-size: 20px;
-        font-weight: 300;
-        x: 76px;
-        height: 24px;
-        y: parent.height - self.height + 5px;
+    width: 24px;
+    height: 10px;
+
+    Rectangle {
+        x: 7px;
+        y: 0px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: root.active ? HomeStyle.ink : HomeStyle.dot;
     }
 
-    // time
-    Text {
-        text: Clock.time;
-        color: Theme.text;
-        font-family: Theme.font;
-        font-size: 43px;
-        font-weight: 400;
-        width: 200px;
-        x: (parent.width - self.width) / 2;
-        horizontal-alignment: center;
-        height: 52px;
-        y: parent.height - self.height + 10px;
-    }
-
-    // quick settings
-    HorizontalLayout {
-        width: 120px;
-        x: parent.width - 73px - self.width;
-        alignment: end;
-        height: 23px;
-        y: parent.height - self.height;
-        spacing: 5px;
-
-        // todo (dot): refresh?
-        Image {
-            source: Icons.refresh_cw;
-            colorize: Theme.text;
-            image-fit: contain;
-            height: 23px;
-        }
-
-        // volume
-        Image {
-            source: Icons.volume_2;
-            colorize: Theme.text;
-            image-fit: contain;
-            height: 23px;
-        }
-
-        // network
-        Image {
-            source: Icons.wifi;
-            colorize: Theme.text;
-            image-fit: contain;
-            height: 23px;
-        }
+    TouchArea {
+        y: -17px;
+        height: 44px;
+        clicked => { root.clicked(); }
     }
 }
 
@@ -76,82 +38,118 @@ export component HomeScreen inherits Rectangle {
     callback go-to(int);
     callback open-app(int);
 
-    VerticalLayout {
-        padding-top: 40px;
-        padding-bottom: 15px;
+    // Everything below is positioned in 800x480 coordinates, as in Figma.
+    // Children of a plain Rectangle are centred unless given x/y.
+    // (The wallpaper is drawn by the window, so it can fill a larger window.)
 
-        StatusBar {
-            height: 32px;
+    // Date and time, centred
+    Text {
+        x: 200px;
+        y: 14px;
+        width: 400px;
+        height: 22px;
+        text: Clock.date;
+        color: HomeStyle.ink-soft;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+
+    Text {
+        x: 200px;
+        y: 36px;
+        width: 400px;
+        height: 76px;
+        text: Clock.time;
+        color: HomeStyle.ink;
+        font-family: Theme.font;
+        font-size: 68px;
+        font-weight: 600;
+        letter-spacing: -1.36px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    // Status indicators: Wi-Fi and volume
+    Image {
+        source: Icons.wifi;
+        x: 710px;
+        y: 13px;
+        width: 24px;
+        height: 24px;
+        colorize: HomeStyle.ink;
+    }
+
+    Image {
+        source: Icons.volume_2;
+        x: 748px;
+        y: 13px;
+        width: 24px;
+        height: 24px;
+        colorize: HomeStyle.ink;
+    }
+
+    // Swipe left/right to change page. The tiles are its children: Slint takes
+    // the gesture over from a tile's touch area once the pointer has moved far
+    // enough, and a plain tap still reaches the tile.
+    SwipeGestureHandler {
+        x: 0px;
+        y: 100px;
+        width: parent.width;
+        height: 250px;
+        handle-swipe-left: root.page + 1 < root.page-count;
+        handle-swipe-right: root.page > 0;
+        swiped => {
+            if (self.current-position.x < self.pressed-position.x) {
+                root.next();
+            } else {
+                root.previous();
+            }
         }
 
-        Rectangle {
-            height: 59px;
-        } // spacer
-
-        // Cards, vertically centred in the remaining space.
+        // App tiles (Figma: x=20, y=120, 16px apart; 118 when names are below).
+        // y is relative to this handler, which starts at y=100.
         HorizontalLayout {
-            height: 207px;
-            padding-left: 14px;
-            padding-right: 13px;
+            x: 20px;
+            y: HomeStyle.names-below ? 18px : 20px;
+            width: 760px;
+            height: 188px;
             spacing: 16px;
+            alignment: start;
 
-            // previous page button
-            VerticalLayout {
-                alignment: center;
-
-                PageArrow {
-                    shown: root.page > 0;
-                    clicked => { root.previous(); }
-                }
-            }
-
-            // app cards
-            HorizontalLayout {
-                horizontal-stretch: 1;
-                alignment: start;
-                spacing: 9px;
-
-                for app in root.page-apps: AppCard {
-                    title: app.title;
-                    icon: app.icon;
-                    gradient-angle: app.gradient-angle;
-                    start: app.start;
-                    end: app.end;
-                    end-position: app.end-position;
-                    foreground: app.foreground;
-                    clicked => { root.open-app(app.index); }
-                }
-            }
-
-            // next page button
-            VerticalLayout {
-                alignment: center;
-
-                PageArrow {
-                    right-aligned: true;
-                    shown: root.page + 1 < root.page-count;
-                    clicked => { root.next(); }
-                }
+            for app in root.page-apps: AppCard {
+                title: app.title;
+                icon: app.icon;
+                gradient-angle: app.gradient-angle;
+                start: app.start;
+                end: app.end;
+                end-position: app.end-position;
+                foreground: app.foreground;
+                icon-size: app.icon-size;
+                names-below: HomeStyle.names-below;
+                label-color: HomeStyle.ink;
+                clicked => { root.open-app(app.index); }
             }
         }
+    }
 
-        Rectangle {
-            height: 23px;
-        } // spacer
+    // Page control (Figma: dots at y=335, 24px apart, centred)
+    HorizontalLayout {
+        x: 0px;
+        y: 335px;
+        width: parent.width;
+        height: 10px;
+        alignment: center;
 
-        // jump to page dot indicators
-        HorizontalLayout {
-            alignment: center;
-            height: 16px;
-
-            for i in root.page-count: PageDot {
-                active: i == root.page;
-                clicked => { root.go-to(i); }
-            }
+        for i in root.page-count: HomeDot {
+            active: i == root.page;
+            clicked => { root.go-to(i); }
         }
+    }
 
-        Rectangle {
-            height: 24px;
-        } // spacer
+    MiniPlayer {
+        x: 20px;
+        y: 372px;
     }
 }

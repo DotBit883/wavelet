@@ -1,30 +1,26 @@
 import { Theme } from "@wavelet/theme.slint";
 import { Icons } from "@wavelet/icons.slint";
-import { IconButton, PageArrow, PageDot } from "@wavelet/widgets.slint";
-import { LibraryFilter, LibraryItem, NavidromeState } from "state.slint";
+import { HomeStyle, NowPlaying } from "@wavelet/types.slint";
+import { MiniPlayer } from "@wavelet/mini_player.slint";
+import { BackButton, Palette, Surface } from "@wavelet/chrome.slint";
+import { LibraryFilter, LibraryItem, LibraryKind, NavidromeState } from "state.slint";
 
-component FilterPill inherits Rectangle {
+component Segment inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
     callback clicked();
 
-    height: 20px;
-    border-radius: 5px;
-    background: root.selected ? Theme.primary : transparent;
-    border-width: root.selected ? 0px : 1px;
-    border-color: touch.has-hover ? Theme.primary : Theme.text;
-
     Text {
         text: root.text;
-        color: root.selected ? white : (touch.has-hover ? Theme.primary : Theme.text);
+        color: Palette.text;
         font-family: Theme.font;
-        font-size: 16px;
-        font-weight: 400;
+        font-size: 19px;
+        font-weight: root.selected ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
 
-    touch := TouchArea {
+    TouchArea {
         clicked => { root.clicked(); }
     }
 }
@@ -33,23 +29,24 @@ component ItemCard inherits Rectangle {
     in property <LibraryItem> item;
     callback clicked();
 
-    width: 158px;
-    height: 207px;
+    width: 176px;
+    height: 244px;
 
-    // One rounded card; the cover and the panel inside it are square, so only
-    // the card's outer corners are rounded and the seam between them is flat.
-    border-radius: 10px;
-    clip: true;
-    background: Theme.surface;
+    property <bool> round: root.item.kind == LibraryKind.artist;
 
-    // Cover (grey until the image arrives). Children of a plain Rectangle are
-    // centred unless positioned, hence the explicit x/y everywhere.
+    // Cover (gradient until the image arrives)
     Rectangle {
         x: 0px;
         y: 0px;
-        width: 158px;
-        height: 158px;
-        background: Theme.surface;
+        width: 176px;
+        height: 176px;
+        border-radius: root.round ? 88px : 16px;
+        clip: true;
+        background: root.item.kind == LibraryKind.artist
+            ? @linear-gradient(135deg, #4CC38A 0%, #136B54 100%)
+            : (root.item.kind == LibraryKind.playlist
+                ? @linear-gradient(135deg, #8B7CF6 0%, #2E2680 100%)
+                : @linear-gradient(135deg, #FF8A5C 0%, #B8325A 100%));
 
         Image {
             source: root.item.cover;
@@ -59,42 +56,36 @@ component ItemCard inherits Rectangle {
         }
 
         Rectangle {
-            background: touch.pressed ? #00000029 : (touch.has-hover ? #00000014 : transparent);
+            background: touch.pressed ? #00000033 : (touch.has-hover ? #00000014 : transparent);
         }
     }
 
-    // Title and subtitle panel under the cover
-    Rectangle {
+    Text {
         x: 0px;
-        y: 158px;
-        width: 158px;
-        height: 49px;
+        y: 186px;
+        width: parent.width;
+        height: 28px;
+        text: root.item.title;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 600;
+        horizontal-alignment: root.round ? center : left;
+        overflow: elide;
+    }
 
-        Text {
-            x: 10px;
-            y: 5px;
-            width: parent.width - 20px;
-            height: 22px;
-            text: root.item.title;
-            color: Theme.text;
-            font-family: Theme.font;
-            font-size: 18px;
-            font-weight: 400;
-            overflow: elide;
-        }
-
-        Text {
-            x: 10px;
-            y: 27px;
-            width: parent.width - 20px;
-            height: 15px;
-            text: root.item.subtitle;
-            color: Theme.text;
-            font-family: Theme.font;
-            font-size: 12px;
-            font-weight: 300;
-            overflow: elide;
-        }
+    Text {
+        x: 0px;
+        y: 214px;
+        width: parent.width;
+        height: 24px;
+        text: root.item.subtitle;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 400;
+        horizontal-alignment: root.round ? center : left;
+        overflow: elide;
     }
 
     touch := TouchArea {
@@ -103,116 +94,107 @@ component ItemCard inherits Rectangle {
 }
 
 export component LibraryView inherits Rectangle {
-    property <int> per-page: 4;
-    in-out property <int> page: 0;
-    property <int> page-count: max(1, ceil(NavidromeState.items.length / root.per-page));
+    callback back();
+
+    property <int> filter-index: NavidromeState.filter == LibraryFilter.all ? 0
+        : (NavidromeState.filter == LibraryFilter.albums ? 1
+        : (NavidromeState.filter == LibraryFilter.artists ? 2 : 3));
 
     function select(filter: LibraryFilter) {
         NavidromeState.filter = filter;
-        root.page = 0;
         NavidromeState.filter-changed(filter);
     }
 
-    // Filter pills (Figma: x=90, y=63, 13px apart)
-    HorizontalLayout {
-        x: 90px;
-        y: 63px;
-        height: 20px;
-        spacing: 13px;
-        alignment: start;
+    background: Palette.background;
 
-        FilterPill {
-            width: 50px;
-            text: "All";
-            selected: NavidromeState.filter == LibraryFilter.all;
-            clicked => { root.select(LibraryFilter.all); }
-        }
-        FilterPill {
-            width: 85px;
-            text: "Albums";
-            selected: NavidromeState.filter == LibraryFilter.albums;
-            clicked => { root.select(LibraryFilter.albums); }
-        }
-        FilterPill {
-            width: 85px;
-            text: "Artists";
-            selected: NavidromeState.filter == LibraryFilter.artists;
-            clicked => { root.select(LibraryFilter.artists); }
-        }
-        FilterPill {
-            width: 85px;
-            text: "Playlists";
-            selected: NavidromeState.filter == LibraryFilter.playlists;
-            clicked => { root.select(LibraryFilter.playlists); }
-        }
+    BackButton {
+        clicked => { root.back(); }
     }
 
-    // Search and profile (Figma: 35x35 at x=683 and x=734, y=18).
-    // The profile button signs out until there is an account screen.
-    IconButton {
-        x: 683px;
-        y: 18px;
-        icon: Icons.search;
-        clicked => { NavidromeState.search(); }
-    }
+    // Filter bar
+    Rectangle {
+        x: 160px;
+        y: 16px;
+        width: 480px;
+        height: 56px;
+        border-radius: 28px;
+        background: Palette.bar;
 
-    IconButton {
-        x: 734px;
-        y: 18px;
-        icon: Icons.user;
-        clicked => { NavidromeState.sign-out(); }
-    }
-
-    // Same carousel geometry as the home screen.
-    HorizontalLayout {
-        y: 131px;
-        height: 207px;
-        padding-left: 14px;
-        padding-right: 13px;
-        spacing: 16px;
-
-        VerticalLayout {
-            alignment: center;
-            PageArrow {
-                shown: root.page > 0;
-                clicked => { root.page -= 1; }
-            }
-        }
-
-        // Cards are placed by index and slide with the page; the Rectangle
-        // clips whatever is on another page.
         Rectangle {
-            horizontal-stretch: 1;
-            clip: true;
-
-            for item[i] in NavidromeState.items: ItemCard {
-                x: (i - root.page * root.per-page) * 167px;
-                y: 0px;
-                item: item;
-                animate x { duration: 250ms; easing: ease-out; }
-                clicked => { NavidromeState.open(item.kind, item.id); }
-            }
+            x: 4px + root.filter-index * 118px;
+            y: 4px;
+            width: 118px;
+            height: 48px;
+            border-radius: 24px;
+            background: Palette.selected;
+            drop-shadow-blur: 6px;
+            drop-shadow-offset-y: 1px;
+            drop-shadow-color: Palette.shadow;
+            animate x { duration: 200ms; easing: ease-out; }
         }
 
-        VerticalLayout {
-            alignment: center;
-            PageArrow {
-                right-aligned: true;
-                shown: root.page + 1 < root.page-count;
-                clicked => { root.page += 1; }
-            }
+        Segment { x: 4px;   y: 4px; width: 118px; height: 48px; text: "All"; selected: NavidromeState.filter == LibraryFilter.all; clicked => { root.select(LibraryFilter.all); } }
+        Segment { x: 122px; y: 4px; width: 118px; height: 48px; text: "Albums"; selected: NavidromeState.filter == LibraryFilter.albums; clicked => { root.select(LibraryFilter.albums); } }
+        Segment { x: 240px; y: 4px; width: 118px; height: 48px; text: "Artists"; selected: NavidromeState.filter == LibraryFilter.artists; clicked => { root.select(LibraryFilter.artists); } }
+        Segment { x: 358px; y: 4px; width: 118px; height: 48px; text: "Playlists"; selected: NavidromeState.filter == LibraryFilter.playlists; clicked => { root.select(LibraryFilter.playlists); } }
+    }
+
+    // Search and profile (profile signs out until there is an account screen).
+    Surface {
+        x: 656px;
+        y: 16px;
+        width: 124px;
+        height: 56px;
+        border-radius: 28px;
+
+        Image {
+            x: 18px;
+            y: 14px;
+            width: 28px;
+            height: 28px;
+            source: Icons.search;
+            colorize: Palette.text;
+        }
+        TouchArea {
+            x: 0px;
+            width: 62px;
+            clicked => { NavidromeState.search(); }
+        }
+
+        Image {
+            x: 77px;
+            y: 13px;
+            width: 30px;
+            height: 30px;
+            source: Icons.user;
+            colorize: Palette.text;
+        }
+        TouchArea {
+            x: 62px;
+            width: 62px;
+            clicked => { NavidromeState.sign-out(); }
         }
     }
 
-    HorizontalLayout {
-        y: 361px;
+    // Library carousel; drag sideways to scroll.
+    Flickable {
+        x: 0px;
+        y: 104px;
         width: parent.width;
-        height: 16px;
-        alignment: center;
+        height: 250px;
+        content-width: max(self.width, 20px + NavidromeState.items.length * 190px + 10px);
+        content-height: self.height;
 
-        for i in root.page-count: PageDot {
-            active: i == root.page;
-            clicked => { root.page = i; }
+        for item[i] in NavidromeState.items: ItemCard {
+            x: 20px + i * 190px;
+            y: 0px;
+            item: item;
+            clicked => { NavidromeState.open(item.kind, item.id); }
         }
+    }
+
+    MiniPlayer {
+        x: 20px;
+        y: 372px;
     }
 }

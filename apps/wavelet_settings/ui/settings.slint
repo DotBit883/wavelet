@@ -1,81 +1,507 @@
 import { Theme } from "@wavelet/theme.slint";
-import { AppScreen } from "@wavelet/widgets.slint";
+import { HomeStyle } from "@wavelet/types.slint";
+import { Icons } from "@wavelet/icons.slint";
 
-component SettingsItem inherits Rectangle {
+// iOS-style palette from the Figma "Settings" frames (Light and Dark).
+global Palette {
+    out property <bool> dark: HomeStyle.dark;
+    out property <color> background: dark ? #000000 : #F2F2F7;
+    out property <color> card: dark ? #1C1C1E : #FFFFFF;
+    out property <color> text: dark ? #FFFFFF : #000000;
+    out property <color> secondary: dark ? #AEAEB2 : #636366;
+    out property <color> separator: dark ? #38383A : #C6C6C8;
+    out property <color> chevron: #AEAEB2;
+    out property <color> press: dark ? #FFFFFF1F : #0000001A;
+    out property <color> switch-off: dark ? #39393D : #E9E9EA;
+    out property <color> back: dark ? #242426 : #FFFFFF;
+    out property <color> back-edge: dark ? #48484A : #FFFFFF;
+    out property <color> green: #34C759;
+    out property <color> blue: #007AFF;
+}
+
+component Chevron inherits Path {
+    width: 9px;
+    height: 15px;
+    viewbox-width: 9;
+    viewbox-height: 15;
+    stroke: Palette.chevron;
+    stroke-width: 2.6px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: transparent;
+    commands: "M 1.3 1.3 L 7.7 7.5 L 1.3 13.7";
+}
+
+/// A rounded white card that clips its rows to the corners.
+component Card inherits Rectangle {
+    background: Palette.card;
+    border-radius: 24px;
+    clip: true;
+    height: layout.preferred-height;
+
+    layout := VerticalLayout {
+        @children
+    }
+}
+
+/// One 64px row: optional coloured icon tile, title, optional value, optional
+/// green status dot and disclosure chevron.
+component Row inherits Rectangle {
     in property <string> title;
-    in property <string> subtitle;
+    in property <string> value;
+    in property <image> icon;
+    in property <color> icon-color: Palette.blue;
+    in property <bool> has-icon: false;
+    in property <bool> chevron: true;
+    in property <bool> separator: false;
+    in property <bool> dot: false;
+    in property <bool> enabled: true;
     callback clicked();
 
-    height: 41px;
+    height: 64px;
 
-    Image {
-        source: @image-url("../assets/icon.svg");
-        x: 0px;
-        y: 5px;
-        width: 32px;
-        height: 32px;
-        colorize: touch.has-hover ? Theme.primary : Theme.text;
+    if touch.pressed && root.enabled: Rectangle {
+        background: Palette.press;
+    }
+
+    if root.has-icon: Rectangle {
+        x: 18px;
+        y: 12px;
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        background: root.icon-color;
+
+        Image {
+            x: 8px;
+            y: 8px;
+            width: 24px;
+            height: 24px;
+            source: root.icon;
+            colorize: white;
+        }
     }
 
     Text {
-        x: 57px;
+        x: root.has-icon ? 76px : 22px;
         y: 0px;
-        width: parent.width - self.x;
-        height: 24px;
+        width: parent.width - self.x - 140px;
+        height: parent.height;
         text: root.title;
-        color: touch.has-hover ? Theme.primary : Theme.text;
+        color: Palette.text;
         font-family: Theme.font;
-        font-size: 20px;
-        font-weight: 400;
+        font-size: 22px;
+        font-weight: 500;
+        vertical-alignment: center;
+        overflow: elide;
     }
 
-    Text {
-        x: 57px;
-        y: 24px;
-        width: parent.width - self.x;
-        height: 17px;
-        text: root.subtitle;
-        color: Theme.text;
+    value := Text {
+        width: self.preferred-width;
+        x: parent.width - (root.chevron ? 55px : 22px) - self.width;
+        y: 0px;
+        height: parent.height;
+        text: root.value;
+        color: Palette.secondary;
         font-family: Theme.font;
-        font-size: 14px;
-        font-weight: 300;
+        font-size: 22px;
+        font-weight: 400;
+        vertical-alignment: center;
+    }
+
+    if root.dot: Rectangle {
+        x: value.x - 23px;
+        y: 26px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: Palette.green;
+    }
+
+    if root.chevron: Chevron {
+        x: parent.width - 22px - 14px;
+        y: 24px;
+    }
+
+    if root.separator: Rectangle {
+        x: root.has-icon ? 76px : 22px;
+        y: 63px;
+        width: parent.width - self.x - 18px;
+        height: 1px;
+        background: Palette.separator;
     }
 
     touch := TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
     }
 }
 
-export component SettingsScreen inherits AppScreen {
-    title: "Settings";
-    description: "Change the settings for your Wavelet here.";
+component Toggle inherits Rectangle {
+    in-out property <bool> on: true;
 
-    // Figma: rows at x=167, y=119, 66px apart.
-    VerticalLayout {
-        x: 167px;
-        y: 119px;
-        width: 466px;
-        spacing: 25px;
+    width: 64px;
+    height: 38px;
+    border-radius: 19px;
+    background: root.on ? Palette.green : Palette.switch-off;
+    animate background { duration: 150ms; }
 
-        SettingsItem {
-            title: "General Settings";
-            subtitle: "Language Selection";
+    Rectangle {
+        x: root.on ? 28px : 2px;
+        y: 2px;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        background: white;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000033;
+        animate x { duration: 150ms; easing: ease-out; }
+    }
+
+    TouchArea {
+        clicked => { root.on = !root.on; }
+    }
+}
+
+/// A switch row inside a card.
+component SwitchRow inherits Rectangle {
+    in property <string> title;
+    in-out property <bool> on <=> toggle.on;
+    height: 64px;
+
+    Text {
+        x: 22px;
+        width: parent.width - 120px;
+        height: parent.height;
+        text: root.title;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 22px;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+
+    toggle := Toggle {
+        x: parent.width - 22px - self.width;
+        y: 13px;
+    }
+}
+
+/// A detail page: a scrolling column with the description card on top, then
+/// whatever cards the page puts inside.
+component DetailPage inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <image> icon;
+    in property <color> icon-color;
+
+    Flickable {
+        x: 0px;
+        y: 82px;
+        width: parent.width;
+        height: parent.height - 82px;
+        content-width: self.width;
+        content-height: column.preferred-height;
+
+        column := VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 12px;
+            padding-bottom: 24px;
+            spacing: 20px;
+
+            Rectangle {
+                height: 160px;
+                background: Palette.card;
+                border-radius: 24px;
+
+                Rectangle {
+                    x: (parent.width - 56px) / 2;
+                    y: 18px;
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 14px;
+                    background: root.icon-color;
+
+                    Image {
+                        x: 12px;
+                        y: 12px;
+                        width: 32px;
+                        height: 32px;
+                        source: root.icon;
+                        colorize: white;
+                    }
+                }
+
+                Text {
+                    x: 20px;
+                    y: 80px;
+                    width: parent.width - 40px;
+                    height: 36px;
+                    text: root.title;
+                    color: Palette.text;
+                    font-family: Theme.font;
+                    font-size: 26px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    x: 20px;
+                    y: 116px;
+                    width: parent.width - 40px;
+                    height: 26px;
+                    text: root.description;
+                    color: Palette.secondary;
+                    font-family: Theme.font;
+                    font-size: 18px;
+                    font-weight: 400;
+                    horizontal-alignment: center;
+                }
+            }
+
+            @children
         }
-        SettingsItem {
-            title: "Speaker Settings";
-            subtitle: "Wi-Fi, Bluetooth, Equalizer";
+    }
+}
+
+export component SettingsScreen inherits Rectangle {
+    callback back();
+
+    // "main", or the id of the page that is open.
+    in-out property <string> page: "main";
+    in-out property <bool> wifi-on: true;
+
+    background: Palette.background;
+
+    function go-back() {
+        if (root.page == "main") {
+            root.back();
+        } else {
+            root.page = "main";
         }
-        SettingsItem {
-            title: "Library";
-            subtitle: "Apps & Updates";
+    }
+
+    if root.page == "main": Flickable {
+        x: 0px;
+        y: 82px;
+        width: parent.width;
+        height: parent.height - 82px;
+        content-width: self.width;
+        content-height: main-column.preferred-height;
+
+        main-column := VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 12px;
+            padding-bottom: 24px;
+            spacing: 24px;
+
+            Card {
+                Row {
+                    title: "Wi-Fi";
+                    has-icon: true;
+                    icon: Icons.wifi;
+                    separator: true;
+                    clicked => { root.page = "wifi"; }
+                }
+                Row {
+                    title: "Ethernet";
+                    has-icon: true;
+                    icon: Icons.ethernet_port;
+                    clicked => { root.page = "ethernet"; }
+                }
+            }
+
+            Card {
+                Row {
+                    title: "General";
+                    has-icon: true;
+                    icon: @image-url("../assets/icon.svg");
+                    icon-color: #8E8E93;
+                    separator: true;
+                    clicked => { root.page = "general"; }
+                }
+                Row {
+                    title: "Speaker";
+                    has-icon: true;
+                    icon: Icons.volume_2;
+                    icon-color: #FF2D55;
+                    separator: true;
+                    clicked => { root.page = "speaker"; }
+                }
+                Row {
+                    title: "Library";
+                    has-icon: true;
+                    icon: @image-url("../assets/library.svg");
+                    icon-color: #5856D6;
+                    separator: true;
+                    clicked => { root.page = "library"; }
+                }
+                Row {
+                    title: "Display";
+                    has-icon: true;
+                    icon: @image-url("../assets/display.svg");
+                    separator: true;
+                    clicked => { root.page = "display"; }
+                }
+                Row {
+                    title: "System";
+                    has-icon: true;
+                    icon: @image-url("../assets/system.svg");
+                    icon-color: #48484A;
+                    enabled: false;
+                }
+            }
         }
-        SettingsItem {
-            title: "Display";
-            subtitle: "Screen, Brightness, Screensaver, Clock";
+    }
+
+    if root.page == "wifi": DetailPage {
+        title: "Wi-Fi";
+        description: "Connect your Wavelet to a Wi-Fi network.";
+        icon: Icons.wifi;
+        icon-color: Palette.blue;
+
+        Card {
+            SwitchRow {
+                title: "Wi-Fi";
+                on <=> root.wifi-on;
+            }
         }
-        SettingsItem {
-            title: "System";
-            subtitle: "TODO";
+    }
+
+    if root.page == "ethernet": DetailPage {
+        title: "Ethernet";
+        description: "Connect your Wavelet to a wired network.";
+        icon: Icons.ethernet_port;
+        icon-color: Palette.blue;
+
+        Card {
+            Row {
+                title: "Status";
+                value: "Connected";
+                dot: true;
+                chevron: false;
+                enabled: false;
+            }
+        }
+        Card {
+            Row {
+                title: "Configure IPv4";
+                value: "Using DHCP";
+                separator: true;
+            }
+            Row {
+                title: "IP address";
+                value: "192.168.1.42";
+                chevron: false;
+                enabled: false;
+            }
+        }
+    }
+
+    if root.page == "general": DetailPage {
+        title: "General";
+        description: "Choose the language for your Wavelet.";
+        icon: @image-url("../assets/icon.svg");
+        icon-color: #8E8E93;
+
+        Card {
+            Row { title: "Language"; }
+        }
+    }
+
+    if root.page == "speaker": DetailPage {
+        title: "Speaker";
+        description: "Adjust the equalizer for your Wavelet.";
+        icon: Icons.volume_2;
+        icon-color: #FF2D55;
+
+        Card {
+            Row { title: "Equalizer"; }
+        }
+    }
+
+    if root.page == "library": DetailPage {
+        title: "Library";
+        description: "Manage your apps and updates.";
+        icon: @image-url("../assets/library.svg");
+        icon-color: #5856D6;
+
+        Card {
+            Row { title: "Apps"; separator: true; }
+            Row { title: "Updates"; }
+        }
+    }
+
+    if root.page == "display": DetailPage {
+        title: "Display";
+        description: "Adjust the screen, brightness, screensaver, and clock.";
+        icon: @image-url("../assets/display.svg");
+        icon-color: Palette.blue;
+
+        Card {
+            Row { title: "Screen"; separator: true; }
+            Row { title: "Brightness"; separator: true; }
+            Row { title: "Screensaver"; separator: true; }
+            Row { title: "Clock"; }
+        }
+    }
+
+    // Soft edge where content scrolls under the header.
+    Rectangle {
+        x: 0px;
+        y: 82px;
+        width: parent.width;
+        height: 12px;
+        background: @linear-gradient(180deg, Palette.background 0%, Palette.background.transparentize(1) 100%);
+    }
+
+    if root.page == "main": Text {
+        x: 200px;
+        y: 30px;
+        width: 400px;
+        height: 36px;
+        text: "Settings";
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 26px;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+
+    // Back button (also steps out of a detail page).
+    Rectangle {
+        x: 20px;
+        y: 18px;
+        width: 56px;
+        height: 56px;
+        border-radius: 28px;
+        background: Palette.back;
+        border-width: 1px;
+        border-color: Palette.back-edge;
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #0000001F;
+
+        Path {
+            x: 21px;
+            y: 17px;
+            width: 11px;
+            height: 22px;
+            viewbox-width: 11;
+            viewbox-height: 22;
+            stroke: Palette.text;
+            stroke-width: 3.2px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            fill: transparent;
+            commands: "M 9.4 1.6 L 1.6 11 L 9.4 20.4";
+        }
+
+        TouchArea {
+            clicked => { root.go-back(); }
         }
     }
 }

@@ -18,6 +18,6 @@ impl App for JellyfinApp {
     }
 
     fn card_style(&self) -> CardStyle {
-        CardStyle::gradient(120.0, rgb(0xAA5CC3), rgb(0x00A4DC), rgb(0xFFFFFF))
+        CardStyle::gradient(140.0, rgb(0xAA5CC3), rgb(0x00A4DC), rgb(0xFFFFFF)).with_icon_size(85.0)
     }
 }

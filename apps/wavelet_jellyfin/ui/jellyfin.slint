@@ -1,6 +1,14 @@
-import { AppScreen } from "@wavelet/widgets.slint";
+import { AppFrame, InfoCard } from "@wavelet/chrome.slint";
 
-export component JellyfinScreen inherits AppScreen {
+export component JellyfinScreen inherits AppFrame {
     title: "Jellyfin";
-    description: "Coming soon.";
+
+    InfoCard {
+        x: 20px;
+        y: 106px;
+        icon: @image-url("../assets/icon.svg");
+        tile: @linear-gradient(140deg, #AA5CC3 0%, #00A4DC 100%);
+        heading: "Coming Soon";
+        text: "Jellyfin support is on the way.";
+    }
 }

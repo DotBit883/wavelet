@@ -18,6 +18,6 @@ impl App for SettingsApp {
     }
 
     fn card_style(&self) -> CardStyle {
-        CardStyle::solid(rgb(0xFFFFFF), rgb(0x0680F7))
+        CardStyle::gradient(180.0, rgb(0xA6A8B0), rgb(0x55575F), rgb(0xFFFFFF)).with_icon_size(93.0)
     }
 }

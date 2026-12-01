@@ -1,0 +1,158 @@
+import { Theme } from "theme.slint";
+import { HomeStyle } from "types.slint";
+import { MiniPlayer } from "mini_player.slint";
+
+// Palette from the Figma Navidrome library frames (Light and Dark).
+export global Palette {
+    out property <bool> dark: HomeStyle.dark;
+    out property <color> background: dark ? #000000 : #FFFFFF;
+    out property <color> text: dark ? #FFFFFF : #000000;
+    out property <color> secondary: dark ? #AEAEB2 : #636366;
+    out property <color> bar: dark ? #1C1C1E : #EEEEF0;
+    out property <color> bar-edge: dark ? #38383A : #E5E5EA;
+    out property <color> selected: dark ? #48484A : #FFFFFF;
+    out property <color> button: dark ? #1C1C1E : #FFFFFF;
+    out property <color> button-edge: dark ? #38383A : #EEEEF0;
+    out property <color> player: dark ? #232325 : #F5F5F7;
+    out property <color> field: dark ? #1C1C1E : #F2F2F7;
+    out property <color> separator: dark ? #38383A : #C6C6C8;
+    out property <color> placeholder: dark ? #98989D : #6C6C70;
+    out property <color> blue: dark ? #0A84FF : #007AFF;
+    out property <color> error: dark ? #FF453A : #D93025;
+    out property <color> shadow: dark ? #00000000 : #0000001A;
+}
+
+/// A white (or dark) circular/pill surface with the soft shadow from the design.
+export component Surface inherits Rectangle {
+    background: Palette.button;
+    border-width: 1px;
+    border-color: Palette.button-edge;
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: Palette.shadow;
+}
+
+/// Round back button shared by the Navidrome screens (Figma: 56px at 20,16).
+export component BackButton inherits Surface {
+    callback clicked();
+
+    x: 20px;
+    y: 16px;
+    width: 56px;
+    height: 56px;
+    border-radius: 28px;
+
+    Path {
+        x: 21px;
+        y: 17px;
+        width: 11px;
+        height: 22px;
+        viewbox-width: 11;
+        viewbox-height: 22;
+        stroke: Palette.text;
+        stroke-width: 3.2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: "M 9.4 1.6 L 1.6 11 L 9.4 20.4";
+    }
+
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+/// The frame shared by the simple app screens: back button, centred title,
+/// the app's own content, and the mini player along the bottom.
+///
+///     export component MyScreen inherits AppFrame {
+///         title: "My app";
+///         /* content, positioned in 800x480 coordinates */
+///     }
+export component AppFrame inherits Rectangle {
+    in property <string> title;
+    callback back();
+
+    background: Palette.background;
+
+    BackButton {
+        clicked => { root.back(); }
+    }
+
+    Text {
+        x: 100px;
+        y: 25px;
+        width: 600px;
+        height: 38px;
+        text: root.title;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 26px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    @children
+
+    MiniPlayer {
+        x: 20px;
+        y: 372px;
+    }
+}
+
+/// Card with an app-coloured tile, a heading and a line of text. Used while an
+/// app has nothing to show yet. 760x160 like the Settings description card.
+export component InfoCard inherits Rectangle {
+    in property <string> heading;
+    in property <string> text;
+    in property <image> icon;
+    in property <brush> tile;
+
+    width: 760px;
+    height: 160px;
+    border-radius: 24px;
+    background: Palette.field;
+
+    Rectangle {
+        x: (parent.width - 56px) / 2;
+        y: 18px;
+        width: 56px;
+        height: 56px;
+        border-radius: 14px;
+        background: root.tile;
+
+        Image {
+            x: 12px;
+            y: 12px;
+            width: 32px;
+            height: 32px;
+            source: root.icon;
+            colorize: white;
+        }
+    }
+
+    Text {
+        x: 20px;
+        y: 80px;
+        width: parent.width - 40px;
+        height: 36px;
+        text: root.heading;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 26px;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+
+    Text {
+        x: 20px;
+        y: 116px;
+        width: parent.width - 40px;
+        height: 26px;
+        text: root.text;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 400;
+        horizontal-alignment: center;
+    }
+}
