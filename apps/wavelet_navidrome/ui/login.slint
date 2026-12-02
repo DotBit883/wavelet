@@ -1,78 +1,8 @@
 import { Theme } from "@wavelet/theme.slint";
-import { MiniPlayer } from "@wavelet/mini_player.slint";
 import { BackButton, Palette } from "@wavelet/chrome.slint";
-import { NavidromeState } from "state.slint";
-
-/// One row of the form card: a label on the left, the input on the right.
-component FormRow inherits Rectangle {
-    in property <string> label;
-    in property <string> placeholder;
-    in property <bool> password: false;
-    in property <bool> separator: true;
-    in-out property <string> text <=> input.text;
-    callback accepted();
-
-    height: 60px;
-
-    public function focus-input() {
-        input.focus();
-    }
-
-    Text {
-        x: 24px;
-        y: 0px;
-        width: 150px;
-        height: parent.height;
-        text: root.label;
-        color: Palette.text;
-        font-family: Theme.font;
-        font-size: 20px;
-        font-weight: 500;
-        vertical-alignment: center;
-    }
-
-    // Tapping anywhere on the row focuses the input.
-    TouchArea {
-        clicked => { input.focus(); }
-    }
-
-    Text {
-        x: 184px;
-        y: 0px;
-        width: 432px;
-        height: parent.height;
-        visible: input.text == "";
-        text: root.placeholder;
-        color: Palette.placeholder;
-        font-family: Theme.font;
-        font-size: 20px;
-        font-weight: 400;
-        vertical-alignment: center;
-    }
-
-    input := TextInput {
-        x: 184px;
-        y: 14px;
-        width: 432px;
-        height: 32px;
-        color: Palette.text;
-        font-family: Theme.font;
-        font-size: 20px;
-        font-weight: 400;
-        single-line: true;
-        input-type: root.password ? InputType.password : InputType.text;
-        vertical-alignment: center;
-        accepted => { root.accepted(); }
-    }
-
-    if root.separator: Rectangle {
-        x: 24px;
-        y: 59px;
-        width: parent.width - 24px;
-        height: 1px;
-        background: Palette.separator;
-    }
-}
+import { MiniPlayer } from "@wavelet/mini_player.slint";
+import { FormRow, PrimaryButton } from "@wavelet_music/forms.slint";
+import { MusicState } from "@wavelet_music/state.slint";
 
 export component LoginView inherits Rectangle {
     callback back();
@@ -80,8 +10,8 @@ export component LoginView inherits Rectangle {
     background: Palette.background;
 
     function submit() {
-        if (!NavidromeState.busy) {
-            NavidromeState.sign-in(server-field.text, user-field.text, password-field.text);
+        if (!MusicState.busy) {
+            MusicState.sign-in-navidrome(server-field.text, user-field.text, password-field.text);
         }
     }
 
@@ -108,8 +38,8 @@ export component LoginView inherits Rectangle {
         y: 72px;
         width: 640px;
         height: 28px;
-        text: NavidromeState.error != "" ? NavidromeState.error : "Enter your server address, user name, and password.";
-        color: NavidromeState.error != "" ? Palette.error : Palette.secondary;
+        text: MusicState.error != "" ? MusicState.error : "Enter your server address, user name, and password.";
+        color: MusicState.error != "" ? Palette.error : Palette.secondary;
         font-family: Theme.font;
         font-size: 18px;
         font-weight: 400;
@@ -150,29 +80,13 @@ export component LoginView inherits Rectangle {
         }
     }
 
-    Rectangle {
+    PrimaryButton {
         x: 80px;
         y: 298px;
         width: 640px;
-        height: 56px;
-        border-radius: 32px;
-        background: button-touch.pressed ? Palette.blue.darker(0.2) : Palette.blue;
-        opacity: NavidromeState.busy ? 0.5 : 1.0;
-
-        Text {
-            text: NavidromeState.busy ? "Signing In…" : "Sign In";
-            color: white;
-            font-family: Theme.font;
-            font-size: 22px;
-            font-weight: 600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-
-        button-touch := TouchArea {
-            enabled: !NavidromeState.busy;
-            clicked => { root.submit(); }
-        }
+        text: MusicState.busy ? "Signing In…" : "Sign In";
+        enabled: !MusicState.busy;
+        clicked => { root.submit(); }
     }
 
     MiniPlayer {

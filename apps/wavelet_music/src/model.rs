@@ -1,0 +1,60 @@
+//! Plain data shared by the music services and the UI glue. No UI types.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Album,
+    Artist,
+    Playlist,
+}
+
+/// One entry in the library: an album, an artist or a playlist.
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub id: String,
+    pub kind: Kind,
+    pub title: String,
+    /// e.g. "Album • Maroon 5", "Playlist", "Artist".
+    pub subtitle: String,
+    pub cover_id: Option<String>,
+}
+
+/// A song, as needed to list it and to play it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub cover_id: Option<String>,
+    pub seconds: u32,
+    /// File extension on the server ("flac", "mp3", ...), if it said.
+    pub suffix: Option<String>,
+}
+
+/// What an album, playlist or artist screen shows.
+#[derive(Clone, Debug)]
+pub struct Detail {
+    pub subtitle: String,
+    /// Albums and playlists.
+    pub tracks: Vec<Track>,
+    /// Artists: their albums.
+    pub albums: Vec<Item>,
+}
+
+/// A decoded cover, ready to be turned into a Slint image on the UI thread.
+#[derive(Clone)]
+pub struct Cover {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Formats seconds as "3:48" (or "1:02:03").
+pub fn clock(seconds: u32) -> String {
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+

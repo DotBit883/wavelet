@@ -1,0 +1,79 @@
+// The contract between the Navidrome screens and the Navidrome logic
+// (apps/wavelet_navidrome/src). The UI reads properties and calls callbacks;
+// Rust handles the callbacks and writes the properties.
+
+export enum MusicView { login, library, detail }
+
+export enum LibraryKind { album, artist, playlist }
+
+export enum LibraryFilter { all, albums, artists, playlists }
+
+export struct LibraryItem {
+    id: string,
+    kind: LibraryKind,
+    title: string,
+    /// e.g. "Album • Maroon 5", "Playlist", "Artist"
+    subtitle: string,
+    cover: image,
+}
+
+/// One row of a song list (album or playlist screen).
+export struct TrackRow {
+    id: string,
+    /// Position in the list, from 1.
+    number: int,
+    title: string,
+    artist: string,
+    /// "3:48"
+    duration: string,
+    cover: image,
+}
+
+export global MusicState {
+    in-out property <MusicView> view: MusicView.login;
+    /// Which service the signed-in session is for: "navidrome", "jellyfin", or
+    /// "" when signed out. Each app shows its own login unless it is the source.
+    in property <string> source;
+
+    /// Everything in the library, as loaded.
+    in property <[LibraryItem]> all-items;
+    /// What the carousel shows: `all-items` narrowed by `filter` (kept up to date by Rust).
+    in property <[LibraryItem]> items;
+    in-out property <LibraryFilter> filter: LibraryFilter.all;
+
+    in property <string> error;
+    in property <bool> busy;
+
+    callback sign-in-navidrome(string, string, string);   // server address, username, password
+    callback sign-in-jellyfin(string, string, string);    // server address, username, password
+    /// Jellyfin Quick Connect: ask the server for a code (argument: server address).
+    callback quick-connect-start(string);
+    callback quick-connect-cancel();
+    /// The Quick Connect code to type on another device, while waiting for approval.
+    in property <string> quick-code;
+    /// The same code, one digit per entry (Slint cannot slice strings).
+    in property <[string]> quick-digits;
+    /// The server address the code was requested from.
+    in property <string> quick-server;
+    callback sign-out();
+    callback filter-changed(LibraryFilter);
+    callback search();
+    callback open(LibraryKind, string);          // kind, id
+
+    // The album, playlist or artist screen (view == detail).
+    in property <LibraryKind> detail-kind;
+    in property <string> detail-title;
+    in property <string> detail-subtitle;
+    in property <image> detail-cover;
+    in property <bool> detail-loading;
+    /// Albums and playlists: the songs.
+    in property <[TrackRow]> tracks;
+    /// Artists: their albums.
+    in property <[LibraryItem]> detail-albums;
+    /// The song that is playing now, so its row can be marked.
+    in property <string> playing-track-id;
+
+    callback close-detail();
+    callback play-all(bool);                     // shuffle?
+    callback play-track(int);                    // index in `tracks`
+}

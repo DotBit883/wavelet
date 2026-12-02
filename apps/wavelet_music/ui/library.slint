@@ -3,7 +3,7 @@ import { Icons } from "@wavelet/icons.slint";
 import { HomeStyle, NowPlaying } from "@wavelet/types.slint";
 import { MiniPlayer } from "@wavelet/mini_player.slint";
 import { BackButton, Palette, Surface } from "@wavelet/chrome.slint";
-import { LibraryFilter, LibraryItem, LibraryKind, NavidromeState } from "state.slint";
+import { LibraryFilter, LibraryItem, LibraryKind, MusicState } from "@wavelet_music/state.slint";
 
 component Segment inherits Rectangle {
     in property <string> text;
@@ -99,13 +99,13 @@ component ItemCard inherits Rectangle {
 export component LibraryView inherits Rectangle {
     callback back();
 
-    property <int> filter-index: NavidromeState.filter == LibraryFilter.all ? 0
-        : (NavidromeState.filter == LibraryFilter.albums ? 1
-        : (NavidromeState.filter == LibraryFilter.artists ? 2 : 3));
+    property <int> filter-index: MusicState.filter == LibraryFilter.all ? 0
+        : (MusicState.filter == LibraryFilter.albums ? 1
+        : (MusicState.filter == LibraryFilter.artists ? 2 : 3));
 
     function select(filter: LibraryFilter) {
-        NavidromeState.filter = filter;
-        NavidromeState.filter-changed(filter);
+        MusicState.filter = filter;
+        MusicState.filter-changed(filter);
     }
 
     background: Palette.background;
@@ -136,10 +136,10 @@ export component LibraryView inherits Rectangle {
             animate x { duration: Motion.quick; easing: Motion.standard; }
         }
 
-        Segment { x: 4px;   y: 4px; width: 118px; height: 48px; text: "All"; selected: NavidromeState.filter == LibraryFilter.all; clicked => { root.select(LibraryFilter.all); } }
-        Segment { x: 122px; y: 4px; width: 118px; height: 48px; text: "Albums"; selected: NavidromeState.filter == LibraryFilter.albums; clicked => { root.select(LibraryFilter.albums); } }
-        Segment { x: 240px; y: 4px; width: 118px; height: 48px; text: "Artists"; selected: NavidromeState.filter == LibraryFilter.artists; clicked => { root.select(LibraryFilter.artists); } }
-        Segment { x: 358px; y: 4px; width: 118px; height: 48px; text: "Playlists"; selected: NavidromeState.filter == LibraryFilter.playlists; clicked => { root.select(LibraryFilter.playlists); } }
+        Segment { x: 4px;   y: 4px; width: 118px; height: 48px; text: "All"; selected: MusicState.filter == LibraryFilter.all; clicked => { root.select(LibraryFilter.all); } }
+        Segment { x: 122px; y: 4px; width: 118px; height: 48px; text: "Albums"; selected: MusicState.filter == LibraryFilter.albums; clicked => { root.select(LibraryFilter.albums); } }
+        Segment { x: 240px; y: 4px; width: 118px; height: 48px; text: "Artists"; selected: MusicState.filter == LibraryFilter.artists; clicked => { root.select(LibraryFilter.artists); } }
+        Segment { x: 358px; y: 4px; width: 118px; height: 48px; text: "Playlists"; selected: MusicState.filter == LibraryFilter.playlists; clicked => { root.select(LibraryFilter.playlists); } }
     }
 
     // Search and profile (profile signs out until there is an account screen).
@@ -161,7 +161,7 @@ export component LibraryView inherits Rectangle {
         TouchArea {
             x: 0px;
             width: 62px;
-            clicked => { NavidromeState.search(); }
+            clicked => { MusicState.search(); }
         }
 
         Image {
@@ -175,7 +175,7 @@ export component LibraryView inherits Rectangle {
         TouchArea {
             x: 62px;
             width: 62px;
-            clicked => { NavidromeState.sign-out(); }
+            clicked => { MusicState.sign-out(); }
         }
     }
 
@@ -185,14 +185,14 @@ export component LibraryView inherits Rectangle {
         y: 104px;
         width: parent.width;
         height: 250px;
-        content-width: max(self.width, 20px + NavidromeState.items.length * 190px + 10px);
+        content-width: max(self.width, 20px + MusicState.items.length * 190px + 10px);
         content-height: self.height;
 
-        for item[i] in NavidromeState.items: ItemCard {
+        for item[i] in MusicState.items: ItemCard {
             x: 20px + i * 190px;
             y: 0px;
             item: item;
-            clicked => { NavidromeState.open(item.kind, item.id); }
+            clicked => { MusicState.open(item.kind, item.id); }
         }
     }
 

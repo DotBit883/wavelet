@@ -1,14 +1,19 @@
-import { AppFrame, InfoCard } from "@wavelet/chrome.slint";
+import { MusicState, MusicView } from "@wavelet_music/state.slint";
+import { LibraryView } from "@wavelet_music/library.slint";
+import { DetailView } from "@wavelet_music/detail.slint";
+import { LoginView } from "login.slint";
 
-export component JellyfinScreen inherits AppFrame {
-    title: "Jellyfin";
+export component JellyfinScreen inherits Rectangle {
+    callback back();
 
-    InfoCard {
-        x: 20px;
-        y: 106px;
-        icon: @image-url("../assets/icon.svg");
-        tile: @linear-gradient(140deg, #AA5CC3 0%, #00A4DC 100%);
-        heading: "Coming Soon";
-        text: "Jellyfin support is on the way.";
+    property <bool> mine: MusicState.source == "jellyfin";
+
+    // Same shared music screens as Navidrome; see NavidromeScreen.
+    if !root.mine || MusicState.view == MusicView.login: LoginView {
+        back => { root.back(); }
     }
+    if root.mine && MusicState.view == MusicView.library: LibraryView {
+        back => { root.back(); }
+    }
+    if root.mine && MusicState.view == MusicView.detail: DetailView { }
 }

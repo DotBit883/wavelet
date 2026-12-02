@@ -4,7 +4,7 @@ import { HomeScreen } from "home.slint";
 import { ScreensaverScreen } from "screensaver.slint";
 import { JellyfinScreen } from "@wavelet_jellyfin/jellyfin.slint";
 import { NavidromeScreen } from "@wavelet_navidrome/navidrome.slint";
-import { LibraryFilter, LibraryItem, LibraryKind, NavidromeState, NavidromeView } from "@wavelet_navidrome/state.slint";
+import { LibraryFilter, LibraryItem, LibraryKind, MusicState, MusicView, TrackRow } from "@wavelet_music/state.slint";
 import { RadioBrowserScreen } from "@wavelet_radiobrowser/radiobrowser.slint";
 import { YoutubeMusicScreen } from "@wavelet_youtube_music/youtube_music.slint";
 import { SettingsScreen } from "@wavelet_settings/settings.slint";
@@ -12,7 +12,7 @@ import { SettingsScreen } from "@wavelet_settings/settings.slint";
 export { AppEntry, Clock, HomeStyle, NowPlaying, ScreensaverStyle }
 
 // Per-app globals, structs and enums that the app crates use from Rust.
-export { LibraryFilter, LibraryItem, LibraryKind, NavidromeState, NavidromeView }
+export { LibraryFilter, LibraryItem, LibraryKind, MusicState, MusicView, TrackRow }
 export enum Screen { screensaver, home, app }
 
 export component MainWindow inherits Window {
@@ -100,6 +100,10 @@ export component MainWindow inherits Window {
                 opening-from(slot) => { root.origin-x-left = 20px + slot * 194px; }
                 open-app(index) => { root.activity(); root.open-app(index); }
             }
+
+            // Once an app is opening (or the screensaver is on), the home screen
+            // underneath must not react to taps.
+            if root.screen != Screen.home: TouchArea { }
         }
 
         // App screens. Each app's UI lives in its own crate (`apps/<name>/ui`);
@@ -116,6 +120,10 @@ export component MainWindow inherits Window {
             clip: true;
             border-radius: (1 - p) * 28px;
             opacity: min(1.0, p * 3);
+
+            // Swallows taps on empty parts of the app, so they do not reach
+            // whatever is underneath.
+            TouchArea { }
 
             // Fixed 800x480 canvas, counter-offset so it never moves.
             Rectangle {
@@ -145,6 +153,12 @@ export component MainWindow inherits Window {
 
     if root.saver-progress > 0.001: Rectangle {
         opacity: root.saver-progress;
+
+        // The screensaver covers everything: a touch wakes it and goes no further.
+        TouchArea {
+            pointer-event(event) => { root.activity(); }
+        }
+
         ScreensaverScreen { }
     }
 

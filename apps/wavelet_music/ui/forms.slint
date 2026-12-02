@@ -1,0 +1,100 @@
+import { Theme } from "@wavelet/theme.slint";
+import { Palette } from "@wavelet/chrome.slint";
+
+/// One row of the sign-in form card: a label on the left, the input on the right.
+export component FormRow inherits Rectangle {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in property <bool> separator: true;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+
+    height: 60px;
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    Text {
+        x: 24px;
+        y: 0px;
+        width: 150px;
+        height: parent.height;
+        text: root.label;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+
+    // Tapping anywhere on the row focuses the input.
+    TouchArea {
+        clicked => { input.focus(); }
+    }
+
+    Text {
+        x: 184px;
+        y: 0px;
+        width: 432px;
+        height: parent.height;
+        visible: input.text == "";
+        text: root.placeholder;
+        color: Palette.placeholder;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 400;
+        vertical-alignment: center;
+    }
+
+    input := TextInput {
+        x: 184px;
+        y: 14px;
+        width: 432px;
+        height: 32px;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 400;
+        single-line: true;
+        input-type: root.password ? InputType.password : InputType.text;
+        vertical-alignment: center;
+        accepted => { root.accepted(); }
+    }
+
+    if root.separator: Rectangle {
+        x: 24px;
+        y: 59px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Palette.separator;
+    }
+}
+
+/// The blue pill under a sign-in form (Figma: 640x56).
+export component PrimaryButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 56px;
+    border-radius: 28px;
+    background: touch.pressed ? Palette.blue.darker(0.2) : Palette.blue;
+    opacity: root.enabled ? 1.0 : 0.5;
+
+    Text {
+        text: root.text;
+        color: white;
+        font-family: Theme.font;
+        font-size: 22px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}

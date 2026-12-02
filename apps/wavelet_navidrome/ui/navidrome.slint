@@ -1,14 +1,20 @@
-import { NavidromeState, NavidromeView } from "state.slint";
+import { MusicState, MusicView } from "@wavelet_music/state.slint";
+import { LibraryView } from "@wavelet_music/library.slint";
+import { DetailView } from "@wavelet_music/detail.slint";
 import { LoginView } from "login.slint";
-import { LibraryView } from "library.slint";
 
 export component NavidromeScreen inherits Rectangle {
     callback back();
 
-    if NavidromeState.view == NavidromeView.login: LoginView {
+    property <bool> mine: MusicState.source == "navidrome";
+
+    // The music screens are shared with Jellyfin; whichever service is signed in
+    // owns them. Opening the other app shows its own login instead.
+    if !root.mine || MusicState.view == MusicView.login: LoginView {
         back => { root.back(); }
     }
-    if NavidromeState.view == NavidromeView.library: LibraryView {
+    if root.mine && MusicState.view == MusicView.library: LibraryView {
         back => { root.back(); }
     }
+    if root.mine && MusicState.view == MusicView.detail: DetailView { }
 }

@@ -377,6 +377,9 @@ export component SettingsScreen inherits Rectangle {
         drop-shadow-blur: 40px;
         drop-shadow-color: #00000026;
 
+        // The list underneath must not receive taps meant for empty space here.
+        TouchArea { }
+
         if root.detail-id == "wifi": DetailPage {
             title: "Wi-Fi";
             description: "Connect your Wavelet to a Wi-Fi network.";

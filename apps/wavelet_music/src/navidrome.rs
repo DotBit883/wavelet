@@ -1,47 +1,17 @@
 //! Talking to the Navidrome server. No UI types in here.
 
-use std::sync::Arc;
-
 use opensubsonic::{
-    AlbumListType, Auth, Client, Error, SubsonicErrorCode, api::lists::AlbumListOptions,
-    data::AlbumId3,
+    AlbumListType, Auth, Client, Error, StreamOptions, SubsonicErrorCode,
+    api::lists::AlbumListOptions, data::AlbumId3, data::Child,
 };
-use tokio::sync::Semaphore;
 
-// Each cover is kept in memory as RGBA, so these limits (and COVER_SIZE) keep
-// the library small enough for a modest device.
+use crate::model::{Detail, Item, Kind, Track};
+
+// Each cover is kept in memory as RGBA, so these limits (and the cover size the
+// library asks for) keep the library small enough for a modest device.
 const ALBUM_LIMIT: i32 = 100;
 const ARTIST_LIMIT: usize = 100;
 const PLAYLIST_LIMIT: usize = 50;
-/// Cover art size to request, in pixels (cards show them at 158px).
-const COVER_SIZE: i32 = 200;
-/// How many covers to download at once.
-const COVER_DOWNLOADS: usize = 4;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Album,
-    Artist,
-    Playlist,
-}
-
-/// One entry in the library: an album, an artist or a playlist.
-#[derive(Clone, Debug)]
-pub struct Item {
-    pub id: String,
-    pub kind: Kind,
-    pub title: String,
-    /// e.g. "Album • Maroon 5", "Playlist", "Artist".
-    pub subtitle: String,
-    pub cover_id: Option<String>,
-}
-
-/// A decoded cover, ready to be turned into a Slint image on the UI thread.
-pub struct Cover {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
 
 /// Connects, checks the credentials, and fetches the library: playlists first,
 /// then albums, then artists.
@@ -137,51 +107,114 @@ fn release_label(release: &str) -> String {
     }
 }
 
-/// Downloads and decodes covers a few at a time, calling `on_cover(index, cover)`
-/// for each one as it finishes. `index` is the item's position in `items`.
-pub async fn load_covers(
-    client: Client,
-    items: &[Item],
-    on_cover: impl Fn(usize, Cover) + Send + Sync + 'static,
-) {
-    let limit = Arc::new(Semaphore::new(COVER_DOWNLOADS));
-    let on_cover = Arc::new(on_cover);
-    let mut tasks = Vec::new();
+/// Loads the songs of an album or playlist, or the albums of an artist.
+/// `subtitle` is what the library already showed for it.
+pub async fn load_detail(
+    client: &Client,
+    kind: Kind,
+    id: &str,
+    subtitle: &str,
+) -> Result<Detail, String> {
+    let mut detail = Detail {
+        subtitle: subtitle.to_owned(),
+        tracks: Vec::new(),
+        albums: Vec::new(),
+    };
 
-    for (index, item) in items.iter().enumerate() {
-        let Some(cover_id) = item.cover_id.clone() else { continue };
-        let (client, limit, on_cover) = (client.clone(), limit.clone(), on_cover.clone());
-
-        tasks.push(tokio::spawn(async move {
-            let Ok(_permit) = limit.acquire_owned().await else { return };
-            let Ok(bytes) = client.get_cover_art(&cover_id, Some(COVER_SIZE)).await else { return };
-
-            // Decoding is CPU work, so keep it off the async threads.
-            let decoded = tokio::task::spawn_blocking(move || decode(&bytes)).await;
-            if let Ok(Some(cover)) = decoded {
-                on_cover(index, cover);
-            }
-        }));
+    match kind {
+        Kind::Album => {
+            let album = client.get_album(id).await.map_err(|error| describe(&error))?;
+            detail.tracks = album.song.iter().map(track_from).collect();
+        }
+        Kind::Playlist => {
+            let playlist = client.get_playlist(id).await.map_err(|error| describe(&error))?;
+            detail.tracks = playlist.entry.iter().map(track_from).collect();
+            let count = detail.tracks.len();
+            detail.subtitle =
+                format!("Playlist • {count} {}", if count == 1 { "song" } else { "songs" });
+        }
+        Kind::Artist => {
+            let artist = client.get_artist(id).await.map_err(|error| describe(&error))?;
+            detail.albums = artist
+                .album
+                .into_iter()
+                .map(|album| Item {
+                    subtitle: match album.year {
+                        Some(year) => format!("{} • {year}", release_of(&album)),
+                        None => release_of(&album),
+                    },
+                    id: album.id,
+                    kind: Kind::Album,
+                    title: album.name,
+                    cover_id: album.cover_art,
+                })
+                .collect();
+        }
     }
 
-    for task in tasks {
-        let _ = task.await;
+    Ok(detail)
+}
+
+/// Every song on the given albums, in album order (for "Play" on an artist).
+pub async fn album_tracks(client: &Client, album_ids: &[String]) -> Vec<Track> {
+    let mut tracks = Vec::new();
+    for id in album_ids {
+        if let Ok(album) = client.get_album(id).await {
+            tracks.extend(album.song.iter().map(track_from));
+        }
+    }
+    tracks
+}
+
+fn release_of(album: &AlbumId3) -> String {
+    album
+        .release_types
+        .as_ref()
+        .and_then(|types| types.first())
+        .map(|release| release_label(release))
+        .unwrap_or_else(|| "Album".to_owned())
+}
+
+fn track_from(song: &Child) -> Track {
+    Track {
+        id: song.id.clone(),
+        title: song.title.clone(),
+        artist: song.artist.clone().unwrap_or_default(),
+        cover_id: song.cover_art.clone(),
+        seconds: song.duration.unwrap_or(0).max(0) as u32,
+        suffix: song.suffix.clone(),
     }
 }
 
-fn decode(bytes: &[u8]) -> Option<Cover> {
-    let image = image::load_from_memory(bytes).ok()?.into_rgba8();
+/// Formats that the audio decoder can play as they are. Anything else (opus,
+/// wma, ...) is transcoded to MP3 by the server.
+const PLAYABLE: [&str; 6] = ["mp3", "flac", "ogg", "wav", "m4a", "aac"];
 
-    Some(Cover {
-        width: image.width(),
-        height: image.height(),
-        rgba: image.into_raw(),
-    })
+/// Downloads a whole song into memory, ready to decode.
+pub async fn fetch_audio(client: &Client, track: &Track) -> Result<Vec<u8>, String> {
+    let playable = track
+        .suffix
+        .as_deref()
+        .is_some_and(|suffix| PLAYABLE.contains(&suffix.to_ascii_lowercase().as_str()));
+
+    let options = if playable {
+        StreamOptions::new().format("raw")
+    } else {
+        StreamOptions::new().format("mp3").max_bit_rate(320)
+    };
+
+    let bytes = client.stream(&track.id, &options).await.map_err(|error| describe(&error))?;
+    Ok(bytes.to_vec())
+}
+
+/// Cover art bytes (JPEG/PNG/...), or `None` if the server has none.
+pub async fn cover(client: &Client, id: &str, size: i32) -> Option<Vec<u8>> {
+    client.get_cover_art(id, Some(size)).await.ok().map(|bytes| bytes.to_vec())
 }
 
 /// "music.local:4533" -> "http://music.local:4533". Addresses that already
 /// have a scheme are left alone.
-fn normalize_address(address: &str) -> String {
+pub(crate) fn normalize_address(address: &str) -> String {
     if address.contains("://") {
         address.to_owned()
     } else {
@@ -205,7 +238,7 @@ fn describe(error: &Error) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{
         io::{Cursor, Read, Write},
         net::{TcpListener, TcpStream},
@@ -226,18 +259,44 @@ mod tests {
             .write_to(&mut png, image::ImageFormat::Png)
             .unwrap();
         let png = Arc::new(png.into_inner());
+        let wav = Arc::new(wav_tone(0.4));
 
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let png = png.clone();
-                thread::spawn(move || respond(stream, &png));
+                let (png, wav) = (png.clone(), wav.clone());
+                thread::spawn(move || respond(stream, &png, &wav));
             }
         });
 
         format!("127.0.0.1:{}", address.port())
     }
 
-    fn respond(mut stream: TcpStream, png: &[u8]) {
+    /// A short mono 16-bit WAV with a 440 Hz tone.
+    pub(crate) fn wav_tone(seconds: f32) -> Vec<u8> {
+        let rate = 22_050u32;
+        let samples = (rate as f32 * seconds) as u32;
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + samples * 2).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+        wav.extend_from_slice(&rate.to_le_bytes());
+        wav.extend_from_slice(&(rate * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(samples * 2).to_le_bytes());
+        for i in 0..samples {
+            let t = i as f32 / rate as f32;
+            let value = ((t * 440.0 * std::f32::consts::TAU).sin() * 0.2 * i16::MAX as f32) as i16;
+            wav.extend_from_slice(&value.to_le_bytes());
+        }
+        wav
+    }
+
+    fn respond(mut stream: TcpStream, png: &[u8], wav: &[u8]) {
         let mut request = [0u8; 4096];
         let n = stream.read(&mut request).unwrap_or(0);
         let request = String::from_utf8_lossy(&request[..n]);
@@ -258,6 +317,28 @@ mod tests {
             )
         } else if target.starts_with("/rest/getCoverArt") {
             ("image/png", png.to_vec())
+        } else if target.starts_with("/rest/stream") {
+            ("audio/wav", wav.to_vec())
+        } else if target.starts_with("/rest/getAlbum?") || target.starts_with("/rest/getAlbum&") {
+            json(
+                r#""album":{"id":"a1","name":"First","coverArt":"c1","song":[
+                    {"id":"s1","isDir":false,"title":"One","artist":"Someone","coverArt":"c1","duration":228,"suffix":"wav"},
+                    {"id":"s2","isDir":false,"title":"Two","artist":"Someone","duration":3725,"suffix":"opus"}
+                ]}"#,
+            )
+        } else if target.starts_with("/rest/getPlaylist?") {
+            json(
+                r#""playlist":{"id":"p1","name":"Road trip","entry":[
+                    {"id":"s1","isDir":false,"title":"One","artist":"Someone","duration":60,"suffix":"wav"}
+                ]}"#,
+            )
+        } else if target.starts_with("/rest/getArtist?") {
+            json(
+                r#""artist":{"id":"r1","name":"Alpha","album":[
+                    {"id":"a1","name":"First","year":2025,"coverArt":"c1"},
+                    {"id":"a2","name":"Second","releaseTypes":["single"]}
+                ]}"#,
+            )
         } else if target.starts_with("/rest/getAlbumList2") {
             json(
                 r#""albumList2":{"album":[
@@ -285,6 +366,11 @@ mod tests {
         );
         let _ = stream.write_all(header.as_bytes());
         let _ = stream.write_all(&body);
+    }
+
+    /// Starts a mock server and returns its address (for other modules' tests).
+    pub(crate) fn serve() -> String {
+        mock_server()
     }
 
     fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -327,7 +413,8 @@ mod tests {
         block_on(async {
             let (client, items) = connect(&server, "me", "secret").await.ok().unwrap();
             let sink = covers.clone();
-            load_covers(client, &items, move |index, cover| {
+            let ids = items.iter().map(|item| item.cover_id.clone()).collect();
+            crate::source::load_cover_ids(crate::source::Source::Navidrome(client), ids, 200, move |index, cover| {
                 sink.lock().unwrap().push((index, cover.width, cover.height, cover.rgba.len()));
             })
             .await;
@@ -342,6 +429,65 @@ mod tests {
             vec![(0, size.0, size.1, size.2), (1, size.0, size.1, size.2),
                  (2, size.0, size.1, size.2), (4, size.0, size.1, size.2)]
         );
+    }
+
+    #[test]
+    fn loads_an_albums_songs() {
+        let server = mock_server();
+        let detail = block_on(async {
+            let (client, _) = connect(&server, "me", "secret").await.ok().unwrap();
+            load_detail(&client, Kind::Album, "a1", "Album • Someone").await.unwrap()
+        });
+
+        assert_eq!(detail.subtitle, "Album • Someone");
+        let titles: Vec<_> = detail.tracks.iter().map(|t| (t.title.as_str(), t.seconds)).collect();
+        assert_eq!(titles, vec![("One", 228), ("Two", 3725)]);
+        assert_eq!(crate::model::clock(228), "3:48");
+        assert_eq!(crate::model::clock(3725), "1:02:05");
+    }
+
+    #[test]
+    fn loads_a_playlist_with_a_song_count() {
+        let server = mock_server();
+        let detail = block_on(async {
+            let (client, _) = connect(&server, "me", "secret").await.ok().unwrap();
+            load_detail(&client, Kind::Playlist, "p1", "Playlist").await.unwrap()
+        });
+
+        assert_eq!(detail.subtitle, "Playlist • 1 song");
+        assert_eq!(detail.tracks.len(), 1);
+    }
+
+    #[test]
+    fn loads_an_artists_albums() {
+        let server = mock_server();
+        let detail = block_on(async {
+            let (client, _) = connect(&server, "me", "secret").await.ok().unwrap();
+            load_detail(&client, Kind::Artist, "r1", "Artist").await.unwrap()
+        });
+
+        let albums: Vec<_> = detail.albums.iter().map(|a| (a.title.as_str(), a.subtitle.as_str())).collect();
+        assert_eq!(albums, vec![("First", "Album • 2025"), ("Second", "Single")]);
+        assert!(detail.tracks.is_empty());
+    }
+
+    #[test]
+    fn downloads_song_audio() {
+        let server = mock_server();
+        let audio = block_on(async {
+            let (client, _) = connect(&server, "me", "secret").await.ok().unwrap();
+            let track = Track {
+                id: "s1".into(),
+                title: "One".into(),
+                artist: "".into(),
+                cover_id: None,
+                seconds: 1,
+                suffix: Some("wav".into()),
+            };
+            fetch_audio(&client, &track).await.unwrap()
+        });
+
+        assert_eq!(&audio[..4], b"RIFF");
     }
 
     #[test]

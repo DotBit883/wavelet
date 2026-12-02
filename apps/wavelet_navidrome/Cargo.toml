@@ -6,9 +6,6 @@ edition = "2024"
 [dependencies]
 wavelet_core.workspace = true
 wavelet_ui.workspace = true
+wavelet_music = { path = "../wavelet_music" }
 
 slint.workspace = true
-
-opensubsonic = "0.7.0"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

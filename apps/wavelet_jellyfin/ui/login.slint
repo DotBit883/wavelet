@@ -1,0 +1,319 @@
+import { Theme, Motion } from "@wavelet/theme.slint";
+import { BackButton, Palette } from "@wavelet/chrome.slint";
+import { FormRow, PrimaryButton } from "@wavelet_music/forms.slint";
+import { MusicState } from "@wavelet_music/state.slint";
+
+component Segment inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    Text {
+        text: root.text;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 19px;
+        font-weight: root.selected ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+/// One digit of the Quick Connect code.
+component Digit inherits Rectangle {
+    in property <string> text;
+
+    width: 64px;
+    height: 88px;
+    border-radius: 16px;
+    background: Palette.field;
+
+    Text {
+        text: root.text;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 48px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component LoginView inherits Rectangle {
+    callback back();
+
+    background: Palette.background;
+
+    // 0 = password, 1 = Quick Connect
+    property <int> method: 0;
+    property <bool> waiting: MusicState.quick-code != "";
+
+    // What was typed. (Fields inside the `if` blocks below cannot be reached
+    // from here, so each field is bound two-way to one of these.)
+    property <string> server;
+    property <string> user;
+    property <string> password;
+    property <string> quick-server;
+
+    function leave-quick-connect() {
+        if (root.waiting || MusicState.busy) {
+            MusicState.quick-connect-cancel();
+        }
+    }
+
+    function submit() {
+        if (!MusicState.busy) {
+            MusicState.sign-in-jellyfin(root.server, root.user, root.password);
+        }
+    }
+
+    function get-code() {
+        if (!MusicState.busy) {
+            MusicState.quick-connect-start(root.quick-server);
+        }
+    }
+
+    BackButton {
+        clicked => {
+            root.leave-quick-connect();
+            root.back();
+        }
+    }
+
+    // Sign-in method (Figma: 320x56 at 240,16)
+    Rectangle {
+        x: 240px;
+        y: 16px;
+        width: 320px;
+        height: 56px;
+        border-radius: 28px;
+        background: Palette.bar;
+
+        Rectangle {
+            x: 4px + root.method * 156px;
+            y: 4px;
+            width: 156px;
+            height: 48px;
+            border-radius: 24px;
+            background: Palette.selected;
+            animate x { duration: Motion.quick; easing: Motion.standard; }
+        }
+
+        Segment {
+            x: 4px; y: 4px; width: 156px; height: 48px;
+            text: "Password";
+            selected: root.method == 0;
+            clicked => {
+                root.leave-quick-connect();
+                root.method = 0;
+            }
+        }
+        Segment {
+            x: 160px; y: 4px; width: 156px; height: 48px;
+            text: "Quick Connect";
+            selected: root.method == 1;
+            clicked => { root.method = 1; }
+        }
+    }
+
+    Text {
+        x: 100px;
+        y: 88px;
+        width: 600px;
+        height: 38px;
+        text: "Sign In to Jellyfin";
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 26px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    // --- password --------------------------------------------------------
+    if root.method == 0: Rectangle {
+        Rectangle {
+            x: 80px;
+            y: 136px;
+            width: 640px;
+            height: 180px;
+            background: Palette.field;
+            border-radius: 24px;
+
+            server-field := FormRow {
+                text <=> root.server;
+                y: 0px;
+                width: parent.width;
+                label: "Server";
+                placeholder: "music.example.com";
+                accepted => { user-field.focus-input(); }
+            }
+            user-field := FormRow {
+                text <=> root.user;
+                y: 60px;
+                width: parent.width;
+                label: "User Name";
+                placeholder: "Required";
+                accepted => { password-field.focus-input(); }
+            }
+            password-field := FormRow {
+                text <=> root.password;
+                y: 120px;
+                width: parent.width;
+                label: "Password";
+                placeholder: "Required";
+                password: true;
+                separator: false;
+                accepted => { root.submit(); }
+            }
+        }
+
+        PrimaryButton {
+            x: 80px;
+            y: 336px;
+            width: 640px;
+            text: MusicState.busy ? "Signing In…" : "Sign In";
+            enabled: !MusicState.busy;
+            clicked => { root.submit(); }
+        }
+    }
+
+    // --- Quick Connect: ask for a code ----------------------------------------
+    if root.method == 1 && !root.waiting: Rectangle {
+        Text {
+            x: 120px;
+            y: 128px;
+            width: 560px;
+            height: 52px;
+            text: "Enter your server address to get a code you can approve from a device that is already signed in to Jellyfin.";
+            color: Palette.secondary;
+            font-family: Theme.font;
+            font-size: 18px;
+            font-weight: 400;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            x: 80px;
+            y: 196px;
+            width: 640px;
+            height: 60px;
+            background: Palette.field;
+            border-radius: 24px;
+
+            FormRow {
+                text <=> root.quick-server;
+                y: 0px;
+                width: parent.width;
+                label: "Server";
+                placeholder: "music.example.com";
+                separator: false;
+                accepted => { root.get-code(); }
+            }
+        }
+
+        PrimaryButton {
+            x: 80px;
+            y: 276px;
+            width: 640px;
+            text: MusicState.busy ? "Contacting Server…" : "Get Code";
+            enabled: !MusicState.busy;
+            clicked => { root.get-code(); }
+        }
+    }
+
+    // --- Quick Connect: show the code ----------------------------------------
+    if root.method == 1 && root.waiting: Rectangle {
+        Text {
+            x: 120px;
+            y: 128px;
+            width: 560px;
+            height: 52px;
+            text: "On a device where you’re signed in to Jellyfin, open Settings, then Quick Connect, and enter this code.";
+            color: Palette.secondary;
+            font-family: Theme.font;
+            font-size: 18px;
+            font-weight: 400;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        for digit[i] in MusicState.quick-digits: Digit {
+            x: 178px + i * 76px;
+            y: 196px;
+            text: digit;
+        }
+
+        Text {
+            x: 200px;
+            y: 308px;
+            width: 400px;
+            height: 28px;
+            text: "Waiting for approval";
+            color: Palette.text;
+            font-family: Theme.font;
+            font-size: 20px;
+            font-weight: 500;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            x: 200px;
+            y: 338px;
+            width: 400px;
+            height: 24px;
+            text: "Connecting to " + MusicState.quick-server;
+            color: Palette.secondary;
+            font-family: Theme.font;
+            font-size: 18px;
+            font-weight: 400;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+
+        // Cancel
+        Rectangle {
+            x: 300px;
+            y: 392px;
+            width: 200px;
+            height: 48px;
+            border-radius: 24px;
+            background: Palette.bar;
+            opacity: cancel-touch.pressed ? 0.6 : 1.0;
+
+            Text {
+                text: "Cancel";
+                color: Palette.text;
+                font-family: Theme.font;
+                font-size: 19px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            cancel-touch := TouchArea {
+                clicked => { MusicState.quick-connect-cancel(); }
+            }
+        }
+    }
+
+    // Errors, under whichever form is showing
+    Text {
+        x: 80px;
+        y: root.method == 0 ? 404px : 446px;
+        width: 640px;
+        height: 28px;
+        text: MusicState.error;
+        color: Palette.error;
+        font-family: Theme.font;
+        font-size: 16px;
+        font-weight: 400;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+}
