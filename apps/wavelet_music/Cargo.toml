@@ -5,6 +5,7 @@ edition = "2024"
 description = "What the music apps (Navidrome, Jellyfin) share: library and album screens, playback, and the servers' clients."
 
 [dependencies]
+wavelet_config.workspace = true
 wavelet_ui.workspace = true
 
 slint.workspace = true
@@ -14,6 +15,10 @@ jellyfin-client = "0.1.2"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "net", "io-util"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav"] }
+tracing = "0.1.44"
+
+[dev-dependencies]
+toml = "1.2.3"

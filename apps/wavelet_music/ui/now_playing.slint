@@ -1,0 +1,125 @@
+import { Theme } from "@wavelet/theme.slint";
+import { Icons } from "@wavelet/icons.slint";
+import { NowPlaying } from "@wavelet/types.slint";
+import { Palette } from "@wavelet/chrome.slint";
+import { NowPlayingFrame, RoundButton, Slider } from "@wavelet/now_playing.slint";
+
+/// The full-screen player for a song (Figma "Navidrome – Now Playing"), for
+/// every music service. Opens from the mini player.
+export component MusicNowPlaying inherits NowPlayingFrame {
+    // Album artwork, or the placeholder while there is none
+    Rectangle {
+        x: 56px;
+        y: 112px;
+        width: 256px;
+        height: 256px;
+        border-radius: 28px;
+        clip: true;
+        background: @linear-gradient(135deg, #FF9F0A 0%, #FF375F 100%);
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Palette.shadow;
+
+        if NowPlaying.artwork.width == 0: Rectangle {
+            width: 150px;
+            height: 150px;
+            border-radius: 75px;
+            background: white.with-alpha(0.25);
+        }
+
+        Image {
+            width: 100%;
+            height: 100%;
+            source: NowPlaying.artwork;
+            image-fit: cover;
+        }
+    }
+
+    Text {
+        x: 360px;
+        y: 108px;
+        width: 384px;
+        height: 42px;
+        text: NowPlaying.title;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 34px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 360px;
+        y: 152px;
+        width: 384px;
+        height: 28px;
+        text: NowPlaying.artist;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 22px;
+        overflow: elide;
+    }
+
+    // Seeks when the finger lifts.
+    Slider {
+        x: 360px;
+        y: 208px;
+        width: 384px;
+        value: NowPlaying.progress;
+        enabled: NowPlaying.remaining != "";
+        moved => { root.activity(); }
+        released(value) => { NowPlaying.seek(value); }
+    }
+
+    Text {
+        x: 360px;
+        y: 224px;
+        width: 100px;
+        height: 20px;
+        text: NowPlaying.elapsed;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 16px;
+        font-weight: 500;
+    }
+
+    Text {
+        x: 644px;
+        y: 224px;
+        width: 100px;
+        height: 20px;
+        text: NowPlaying.remaining;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 16px;
+        font-weight: 500;
+        horizontal-alignment: right;
+    }
+
+    RoundButton {
+        x: 424px;
+        y: 274px;
+        filled: false;
+        icon: Icons.rewind;
+        icon-size: 36px;
+        clicked => { root.activity(); NowPlaying.previous(); }
+    }
+
+    RoundButton {
+        x: 504px;
+        y: 262px;
+        width: 96px;
+        icon: NowPlaying.playing ? Icons.pause_bold : Icons.play;
+        icon-size: 34px;
+        clicked => { root.activity(); NowPlaying.play-pause(); }
+    }
+
+    RoundButton {
+        x: 608px;
+        y: 274px;
+        filled: false;
+        icon: Icons.fast_forward;
+        icon-size: 36px;
+        clicked => { root.activity(); NowPlaying.next(); }
+    }
+}

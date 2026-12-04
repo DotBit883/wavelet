@@ -1,0 +1,393 @@
+import { Theme } from "@wavelet/theme.slint";
+import { Icons } from "@wavelet/icons.slint";
+import { TextEntry } from "@wavelet/types.slint";
+import { Chevron, Palette, Toggle } from "common.slint";
+import { SettingsRow, SettingsState } from "state.slint";
+
+component Words inherits Text {
+    color: Palette.text;
+    font-family: Theme.font;
+    font-size: 22px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component ListRow inherits Rectangle {
+    in property <SettingsRow> data;
+    in property <bool> last;
+
+    height: 64px;
+
+    if touch.pressed && touch.enabled: Rectangle { background: Palette.press; }
+
+    touch := TouchArea {
+        enabled: root.data.kind != "info" && root.data.kind != "toggle" && root.data.kind != "input";
+        clicked => { SettingsState.activate(root.data.id); }
+    }
+
+    // A tick beside the joined network.
+    if root.data.kind == "network" && root.data.on: Words {
+        x: 22px;
+        width: 30px;
+        height: parent.height;
+        text: "✓";
+        color: Palette.blue;
+        font-weight: 600;
+    }
+
+    Words {
+        x: root.data.kind == "network" && root.data.on ? 60px : 22px;
+        width: root.data.kind == "input" ? 150px : root.data.kind == "info" || root.data.kind == "nav" ? 320px : 560px;
+        height: parent.height;
+        text: root.data.title;
+        color: root.data.kind == "action" ? Palette.blue : root.data.kind == "danger" ? #FF3B30 : Palette.text;
+        font-weight: 500;
+    }
+
+    if root.data.kind == "info" || root.data.kind == "nav": Words {
+        x: 364px;
+        width: (root.data.kind == "nav" ? 341px : 374px);
+        height: parent.height;
+        text: root.data.value;
+        color: Palette.secondary;
+        horizontal-alignment: right;
+    }
+
+    if root.data.kind == "nav": Chevron {
+        x: parent.width - 36px;
+        y: 24px;
+    }
+
+    if root.data.kind == "toggle": Toggle {
+        x: parent.width - 86px;
+        y: 13px;
+        on: root.data.on;
+        toggled => { SettingsState.toggled(root.data.id, self.on); }
+    }
+
+    if root.data.kind == "check" && root.data.on: Words {
+        x: parent.width - 52px;
+        width: 30px;
+        height: parent.height;
+        text: "✓";
+        color: Palette.blue;
+        font-weight: 600;
+    }
+
+    if root.data.kind == "network": Rectangle {
+        if root.data.secret: Words {
+            x: parent.width - 160px;
+            width: 80px;
+            text: root.data.value;
+            color: Palette.secondary;
+            font-size: 16px;
+        }
+
+        // The info button opens the network's details.
+        if root.data.on: Rectangle {
+            x: parent.width - 62px;
+            y: 12px;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            border-width: 2px;
+            border-color: Palette.blue;
+
+            Words {
+                text: "i";
+                color: Palette.blue;
+                horizontal-alignment: center;
+                font-weight: 600;
+            }
+            TouchArea {
+                clicked => { SettingsState.info(root.data.id); }
+            }
+        }
+    }
+
+    if root.data.kind == "input": Rectangle {
+        x: 180px;
+        width: parent.width - 202px;
+
+        TouchArea {
+            clicked => { input.focus(); }
+        }
+
+        input := TextInput {
+            y: 16px;
+            height: 32px;
+            text: root.data.value;
+            color: Palette.text;
+            font-family: Theme.font;
+            font-size: 22px;
+            single-line: true;
+            vertical-alignment: center;
+            input-type: root.data.secret ? InputType.password : InputType.text;
+            edited => { SettingsState.edited(root.data.id, self.text); }
+            accepted => {
+                TextEntry.done();
+                SettingsState.submitted(root.data.id);
+            }
+            changed has-focus => {
+                if self.has-focus {
+                    TextEntry.opened(self.absolute-position.y + self.height, "Done");
+                }
+            }
+        }
+    }
+
+    if !root.last: Rectangle {
+        x: 22px;
+        y: 63px;
+        width: parent.width - 40px;
+        height: 1px;
+        background: Palette.separator;
+    }
+}
+
+component StatCard inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    in property <string> detail;
+    in property <float> level;
+
+    width: 181px;
+    height: 118px;
+    border-radius: 20px;
+    background: Palette.card;
+
+    Words { x: 16px; y: 12px; width: 150px; height: 22px; text: root.title; color: Palette.secondary; font-size: 16px; }
+    Words { x: 16px; y: 36px; width: 150px; height: 40px; text: root.value; font-size: 30px; font-weight: 600; }
+    Words { x: 16px; y: 76px; width: 150px; height: 20px; text: root.detail; color: Palette.secondary; font-size: 15px; }
+
+    Rectangle {
+        x: 16px;
+        y: 102px;
+        width: 149px;
+        height: 6px;
+        border-radius: 3px;
+        background: Palette.dark ? #38383A : #E5E5EA;
+
+        Rectangle {
+            x: 0px;
+            width: parent.width * clamp(root.level, 0, 1);
+            height: parent.height;
+            border-radius: 3px;
+            background: root.level > 0.85 ? #FF3B30 : Palette.blue;
+        }
+    }
+}
+
+/// Any page that is a column of row cards (with the stat cards on System).
+export component RowsPage inherits Flickable {
+    x: 0px;
+    y: 82px;
+    width: 800px;
+    height: 398px;
+    content-width: 800px;
+    content-height: column.preferred-height;
+
+    column := VerticalLayout {
+        alignment: start;
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 12px;
+        padding-bottom: 24px;
+        spacing: 20px;
+
+        if SettingsState.page == "system": Rectangle {
+            height: 118px;
+
+            for stat[i] in SettingsState.stats: StatCard {
+                x: i * 193px;
+                title: stat.title;
+                value: stat.value;
+                detail: stat.detail;
+                level: stat.level;
+            }
+        }
+
+        for section in SettingsState.sections: Rectangle {
+            height: section.rows.length * 64px;
+            background: Palette.card;
+            border-radius: 24px;
+            clip: true;
+
+            for row[i] in section.rows: ListRow {
+                x: 0px;
+                y: i * 64px;
+                width: 760px;
+                data: row;
+                last: i == section.rows.length - 1;
+            }
+        }
+
+        if SettingsState.notice != "": Text {
+            text: SettingsState.notice;
+            color: Palette.secondary;
+            font-family: Theme.font;
+            font-size: 18px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component LogsPage inherits Rectangle {
+    // Level filter
+    Rectangle {
+        x: 20px;
+        y: 88px;
+        width: 384px;
+        height: 44px;
+        border-radius: 22px;
+        background: Palette.dark ? #2C2C2E : #EEEEF0;
+
+        for name[i] in ["All", "Warnings", "Errors"]: Rectangle {
+            x: 4px + i * 126px;
+            y: 4px;
+            width: 122px;
+            height: 36px;
+            border-radius: 18px;
+            background: SettingsState.log-level == i ? (Palette.dark ? #48484A : white) : transparent;
+
+            Words { text: name; font-size: 18px; horizontal-alignment: center; }
+            TouchArea {
+                clicked => { SettingsState.choose-log-level(i); }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 690px;
+        y: 105px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: SettingsState.log-paused ? #8E8E93 : Palette.green;
+    }
+    Words {
+        x: 708px;
+        y: 98px;
+        width: 72px;
+        height: 24px;
+        text: SettingsState.log-paused ? "Paused" : "Live";
+        color: Palette.secondary;
+        font-size: 18px;
+    }
+
+    // Pause / continue
+    Rectangle {
+        x: 724px;
+        y: 18px;
+        width: 56px;
+        height: 56px;
+        border-radius: 28px;
+        background: Palette.back;
+
+        Image {
+            x: 16px;
+            y: 16px;
+            width: 24px;
+            height: 24px;
+            source: SettingsState.log-paused ? Icons.play : Icons.pause;
+            colorize: Palette.text;
+        }
+        TouchArea {
+            clicked => { SettingsState.toggle-log-pause(); }
+        }
+    }
+
+    Rectangle {
+        x: 20px;
+        y: 144px;
+        width: 760px;
+        height: 324px;
+        border-radius: 20px;
+        background: Palette.card;
+        clip: true;
+
+        Flickable {
+            x: 0px;
+            y: 12px;
+            width: 760px;
+            height: 300px;
+            content-width: 760px;
+            content-height: max(self.height, SettingsState.logs.length * 24px);
+
+            // New lines keep the end in view.
+            property <int> count: SettingsState.logs.length;
+            changed count => { self.content-y = self.height - self.content-height; }
+            init => { self.content-y = min(0px, 300px - SettingsState.logs.length * 24px); }
+
+            for line[i] in SettingsState.logs: Rectangle {
+                x: 0px;
+                y: i * 24px;
+                width: 760px;
+                height: 24px;
+
+                Words { x: 18px; width: 82px; text: line.time; color: Palette.secondary; font-size: 15px; }
+                Words {
+                    x: 106px;
+                    width: 62px;
+                    text: line.level;
+                    color: line.level == "ERROR" ? #FF3B30 : line.level == "WARN" ? #FF9F0A : Palette.blue;
+                    font-size: 15px;
+                    font-weight: 600;
+                }
+                Words { x: 172px; width: 92px; text: line.source; color: Palette.secondary; font-size: 15px; }
+                Words { x: 270px; width: 478px; text: line.message; font-size: 15px; }
+            }
+        }
+    }
+}
+
+/// "Are you sure?" over the page.
+export component Confirm inherits Rectangle {
+    background: #00000080;
+
+    TouchArea { }
+
+    Rectangle {
+        x: 160px;
+        y: 130px;
+        width: 480px;
+        height: 220px;
+        border-radius: 24px;
+        background: Palette.card;
+
+        Words { x: 20px; y: 20px; width: 440px; height: 34px; text: SettingsState.confirm-title; font-size: 26px; font-weight: 600; horizontal-alignment: center; }
+        Text {
+            x: 32px;
+            y: 66px;
+            width: 416px;
+            height: 70px;
+            text: SettingsState.confirm-text;
+            color: Palette.secondary;
+            font-family: Theme.font;
+            font-size: 18px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        for name[i] in ["Cancel", "Continue"]: Rectangle {
+            x: 24px + i * 224px;
+            y: 144px;
+            width: 208px;
+            height: 56px;
+            border-radius: 28px;
+            background: i == 0 ? (Palette.dark ? #2C2C2E : #EEEEF0) : #FF3B30;
+
+            Words { text: name; color: i == 0 ? Palette.text : white; horizontal-alignment: center; font-weight: 600; }
+            TouchArea {
+                clicked => {
+                    if (i == 0) {
+                        SettingsState.cancelled();
+                    } else {
+                        SettingsState.confirmed();
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,10 +1,76 @@
 import { Theme, Motion } from "theme.slint";
 import { Icons } from "icons.slint";
-import { HomeStyle, NowPlaying } from "types.slint";
+import { HomeStyle, NowPlaying, RadioStyle } from "types.slint";
+
+/// The playing station's logo: its picture when it has one, otherwise its
+/// initials on its colour.
+export component StationArt inherits Rectangle {
+    in property <length> initials-size;
+
+    background: RadioStyle.gradient(NowPlaying.hue);
+    clip: true;
+
+    property <bool> has-picture: NowPlaying.artwork.width > 0;
+
+    if !root.has-picture: Text {
+        text: NowPlaying.initials;
+        color: white;
+        font-family: Theme.font;
+        font-size: root.initials-size;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if root.has-picture: Rectangle {
+        background: white.with-alpha(0.92);
+
+        Image {
+            x: root.width * 0.15;
+            y: root.height * 0.15;
+            width: root.width * 0.7;
+            height: root.height * 0.7;
+            source: NowPlaying.artwork;
+            image-fit: contain;
+        }
+    }
+}
+
+/// The red "LIVE" pill; `scale` 1 is the mini player's size (62x24).
+export component LiveBadge inherits Rectangle {
+    in property <bool> large;
+
+    width: root.large ? 88px : 62px;
+    height: root.large ? 36px : 24px;
+    border-radius: self.height / 2;
+    background: #FF3B30;
+
+    Rectangle {
+        x: root.large ? 16px : 10px;
+        y: (parent.height - self.height) / 2;
+        width: root.large ? 10px : 8px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: white;
+    }
+
+    Text {
+        x: root.large ? 32px : 22px;
+        width: root.width - self.x;
+        height: parent.height;
+        text: "LIVE";
+        color: white;
+        font-family: Theme.font;
+        font-size: root.large ? 18px : 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
 
 component PlayerButton inherits Rectangle {
     in property <image> icon;
     in property <bool> enabled: true;
+    in property <length> icon-size: 34px;
     callback clicked();
 
     width: 64px;
@@ -14,7 +80,7 @@ component PlayerButton inherits Rectangle {
     Image {
         source: root.icon;
         // Shrinks a little while pressed.
-        width: touch.pressed ? 28px : 34px;
+        width: touch.pressed ? root.icon-size * 0.82 : root.icon-size;
         height: self.width;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
@@ -30,7 +96,8 @@ component PlayerButton inherits Rectangle {
 
 /// The player bar at the bottom of the home screen and the music apps
 /// (Figma "Mini player", 760x88). Always shown: with nothing loaded it reads
-/// "Not Playing" and the buttons are dimmed.
+/// "Not Playing" and the buttons are dimmed. A live station gets a LIVE badge
+/// and a single Stop button. Tapping the bar opens Now Playing.
 export component MiniPlayer inherits Rectangle {
     width: 760px;
     height: 88px;
@@ -41,6 +108,11 @@ export component MiniPlayer inherits Rectangle {
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 8px;
     drop-shadow-color: #00000d1a;
+
+    // Under the buttons, so they keep their own taps.
+    if NowPlaying.active: TouchArea {
+        clicked => { NowPlaying.expanded = true; }
+    }
 
     // Artwork, or a placeholder with a music note
     Rectangle {
@@ -73,6 +145,15 @@ export component MiniPlayer inherits Rectangle {
         }
     }
 
+    if NowPlaying.live: StationArt {
+        x: 12px;
+        y: 12px;
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+        initials-size: 24px;
+    }
+
     Text {
         x: 92px;
         y: NowPlaying.active ? 19px : 31px;
@@ -87,7 +168,7 @@ export component MiniPlayer inherits Rectangle {
     }
 
     Text {
-        visible: NowPlaying.active;
+        visible: NowPlaying.active && !NowPlaying.live;
         x: 92px;
         y: 46px;
         width: 500px;
@@ -100,7 +181,39 @@ export component MiniPlayer inherits Rectangle {
         overflow: elide;
     }
 
-    PlayerButton {
+    if NowPlaying.live: LiveBadge {
+        x: 92px;
+        y: 47px;
+    }
+
+    if NowPlaying.live: Text {
+        x: 166px;
+        y: 46px;
+        width: 426px;
+        height: 24px;
+        text: NowPlaying.genre;
+        color: HomeStyle.ink-muted;
+        font-family: Theme.font;
+        font-size: 18px;
+        overflow: elide;
+    }
+
+    // A station that stopped by itself (it could not be reached) offers Play.
+    if NowPlaying.live: PlayerButton {
+        x: 684px;
+        y: 12px;
+        icon: NowPlaying.playing ? Icons.stop : Icons.play;
+        icon-size: NowPlaying.playing ? 22px : 34px;
+        clicked => {
+            if (NowPlaying.playing) {
+                NowPlaying.stop();
+            } else {
+                NowPlaying.play-pause();
+            }
+        }
+    }
+
+    if !NowPlaying.live: PlayerButton {
         x: 612px;
         y: 12px;
         enabled: NowPlaying.active;
@@ -108,7 +221,7 @@ export component MiniPlayer inherits Rectangle {
         clicked => { NowPlaying.play-pause(); }
     }
 
-    PlayerButton {
+    if !NowPlaying.live: PlayerButton {
         x: 684px;
         y: 12px;
         enabled: NowPlaying.active;

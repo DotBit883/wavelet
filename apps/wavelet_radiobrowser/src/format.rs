@@ -90,6 +90,15 @@ fn meta(station: &Station) -> String {
     }
 }
 
+/// The first tag, or the country when there is none.
+fn genre(station: &Station) -> String {
+    match station.tags.first() {
+        Some(tag) => title_case(tag),
+        None if !station.country.is_empty() => station.country.clone(),
+        None => "Radio".into(),
+    }
+}
+
 /// "Jazz • France"
 fn subtitle(station: &Station) -> String {
     let genre = station.tags.first().map(|tag| title_case(tag));
@@ -127,6 +136,12 @@ pub fn track(station: &Station) -> wavelet_music::Track {
         seconds: 0,
         suffix: decoder_hint(&station.codec),
         stream: Some(station.stream.clone()),
+        live: Some(wavelet_music::Live {
+            genre: genre(station),
+            format: format_of(station),
+            initials: initials(&station.name),
+            hue: hue(&station.uuid),
+        }),
     }
 }
 
@@ -198,6 +213,8 @@ mod tests {
         let track = track(&station());
         assert_eq!(track.stream.as_deref(), Some("http://x/stream"));
         assert_eq!(track.suffix.as_deref(), Some("aac"));
+        let live = track.live.unwrap();
+        assert_eq!((live.genre.as_str(), live.format.as_str()), ("Jazz", "AAC • 128 kbps"));
         assert_eq!(decoder_hint("MP3").as_deref(), Some("mp3"));
         assert_eq!(decoder_hint("UNKNOWN"), None);
     }

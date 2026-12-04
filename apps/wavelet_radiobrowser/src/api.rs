@@ -137,6 +137,19 @@ impl Api {
         Ok(usable(stations))
     }
 
+    /// Votes for a station. The service refuses a repeat vote for a while.
+    pub async fn vote(&self, uuid: &str) -> Result<(), String> {
+        #[derive(Deserialize)]
+        struct Answer {
+            ok: bool,
+            #[serde(default)]
+            message: String,
+        }
+
+        let answer: Answer = self.get(&format!("/vote/{}", encode(uuid)), &[]).await?;
+        if answer.ok { Ok(()) } else { Err(answer.message) }
+    }
+
     /// Tells Radio Browser a station was played (it uses this for "popular").
     pub async fn count_click(&self, uuid: &str) {
         let _: Result<serde_json::Value, _> = self.get(&format!("/url/{}", encode(uuid)), &[]).await;

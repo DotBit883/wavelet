@@ -1,0 +1,64 @@
+import { Theme, Motion } from "@wavelet/theme.slint";
+import { HomeStyle } from "@wavelet/types.slint";
+
+// iOS-style palette from the Figma "Settings" frames (Light and Dark).
+export global Palette {
+    out property <bool> dark: HomeStyle.dark;
+    out property <color> background: dark ? #000000 : #F2F2F7;
+    out property <color> card: dark ? #1C1C1E : #FFFFFF;
+    out property <color> text: dark ? #FFFFFF : #000000;
+    out property <color> secondary: dark ? #AEAEB2 : #636366;
+    out property <color> separator: dark ? #38383A : #C6C6C8;
+    out property <color> chevron: #AEAEB2;
+    out property <color> press: dark ? #FFFFFF1F : #0000001A;
+    out property <color> switch-off: dark ? #39393D : #E9E9EA;
+    out property <color> back: dark ? #242426 : #FFFFFF;
+    out property <color> back-edge: dark ? #48484A : #FFFFFF;
+    out property <color> green: #34C759;
+    out property <color> blue: #007AFF;
+}
+
+export component Chevron inherits Path {
+    width: 9px;
+    height: 15px;
+    viewbox-width: 9;
+    viewbox-height: 15;
+    stroke: Palette.chevron;
+    stroke-width: 2.6px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: transparent;
+    commands: "M 1.3 1.3 L 7.7 7.5 L 1.3 13.7";
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> on: true;
+
+    width: 64px;
+    height: 38px;
+    border-radius: 19px;
+    background: root.on ? Palette.green : Palette.switch-off;
+    animate background { duration: Motion.quick; easing: Motion.standard; }
+
+    Rectangle {
+        x: root.on ? 28px : 2px;
+        y: 2px;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        background: white;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000033;
+        animate x { duration: Motion.quick; easing: Motion.standard; }
+    }
+
+    callback toggled();
+
+    TouchArea {
+        clicked => {
+            root.on = !root.on;
+            root.toggled();
+        }
+    }
+}

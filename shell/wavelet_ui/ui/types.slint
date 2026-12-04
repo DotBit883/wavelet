@@ -61,6 +61,34 @@ export global NowPlaying {
 
     callback play-pause();
     callback next();
+    callback previous();
+
+    // --- songs ---
+    /// 0..1 through the song.
+    in property <float> progress;
+    /// "1:24" and "-2:03"; `remaining` is empty when the length is unknown.
+    in property <string> elapsed;
+    in property <string> remaining;
+    /// To a fraction (0..1) of the song.
+    callback seek(float);
+
+    // --- live radio ---
+    /// A station is loaded: the mini player shows the LIVE card and Stop.
+    in property <bool> live;
+    in property <string> station-id;
+    /// "Jazz"
+    in property <string> genre;
+    /// "AAC • 128 kbps"
+    in property <string> format;
+    in property <string> initials;
+    in property <int> hue;
+    /// The Now Playing screen is open.
+    in-out property <bool> expanded;
+    /// 0..1
+    in-out property <float> volume: 1.0;
+
+    callback stop();
+    callback set-volume(float);
 }
 
 /// One row of a search result list (music or radio).
@@ -84,4 +112,65 @@ export global KeyboardEvents {
     callback press(string);
     /// The blue key at the bottom right (Search, Done...).
     callback action();
+}
+
+/// The coloured gradients behind logos and swatches (Figma palette).
+export global RadioStyle {
+    pure public function gradient(hue: int) -> brush {
+        return mod(hue, 8) == 0 ? @linear-gradient(135deg, #64D2FF 0%, #0A84FF 100%)
+            : mod(hue, 8) == 1 ? @linear-gradient(135deg, #BF5AF2 0%, #5E5CE6 100%)
+            : mod(hue, 8) == 2 ? @linear-gradient(135deg, #30D158 0%, #248A3D 100%)
+            : mod(hue, 8) == 3 ? @linear-gradient(135deg, #FF9F0A 0%, #FF375F 100%)
+            : mod(hue, 8) == 4 ? @linear-gradient(135deg, #FF453A 0%, #BF2A1F 100%)
+            : mod(hue, 8) == 5 ? @linear-gradient(135deg, #FFD60A 0%, #FF9F0A 100%)
+            : mod(hue, 8) == 6 ? @linear-gradient(135deg, #AC8E68 0%, #6E5A3C 100%)
+            : @linear-gradient(135deg, #40C8E0 0%, #0A6C7A 100%);
+    }
+}
+
+/// The user's settings as the screens show them. The Settings app fills these
+/// in and saves what the callbacks report.
+export global Preferences {
+    /// 0.1..1
+    in-out property <float> brightness: 1.0;
+    /// Black overlay that dims the picture where there is no backlight to set.
+    in property <float> dim: 0;
+    in property <string> screensaver-label;
+    in property <string> screen-off-label;
+    /// 0 Flat, 1 Bass Boost, 2 Vocal, -1 none of them.
+    in property <int> preset;
+    /// -1..1
+    in-out property <float> bass;
+    in-out property <float> treble;
+    in-out property <float> max-volume: 1.0;
+
+    callback choose-theme(bool);                 // dark
+    callback brightness-changed(float);
+    callback choose-preset(int);
+    callback bass-changed(float);
+    callback treble-changed(float);
+    callback max-volume-changed(float);
+}
+
+/// The keyboard for text fields. A field calls `opened` when it gets focus;
+/// the window shows the keyboard until `done` is called.
+export global TextEntry {
+    in-out property <bool> active;
+    /// What the blue key says.
+    in-out property <string> action-label;
+    /// The focused field's lower edge, with the screen not slid up.
+    in-out property <length> field-bottom;
+    /// How far the window has slid the screen up to keep that field visible.
+    in-out property <length> shift;
+
+    public function opened(bottom: length, label: string) {
+        self.field-bottom = bottom + self.shift;
+        self.action-label = label;
+        self.active = true;
+    }
+
+    /// Close the keyboard and take focus off the field.
+    public function done() {
+        self.active = false;
+    }
 }

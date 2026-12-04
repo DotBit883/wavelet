@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+wavelet_config.workspace = true
 wavelet_jellyfin = { path = "../../apps/wavelet_jellyfin" }
 wavelet_navidrome = { path = "../../apps/wavelet_navidrome" }
 wavelet_radiobrowser = { path = "../../apps/wavelet_radiobrowser" }
@@ -13,5 +14,6 @@ wavelet_settings = { path = "../../apps/wavelet_settings" }
 wavelet_core.workspace = true
 wavelet_ui.workspace = true
 
-slint.workspace = true
+slint = { workspace = true, features = ["unstable-winit-030"] }
 jiff.workspace = true
+tracing = "0.1.44"

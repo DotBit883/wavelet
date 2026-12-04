@@ -1,0 +1,154 @@
+import { Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { NowPlaying } from "types.slint";
+import { Palette, Surface } from "chrome.slint";
+
+/// A grey circle with an icon.
+export component RoundButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 28px;
+    in property <color> tint: Palette.text;
+    /// Off for the plain icons beside the main button.
+    in property <bool> filled: true;
+    callback clicked();
+
+    width: 72px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: root.filled ? Palette.bar : transparent;
+    opacity: touch.pressed ? 0.6 : 1.0;
+    animate opacity { duration: Motion.press; easing: Motion.standard; }
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.icon;
+        colorize: root.tint;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A rail filled up to `value` (0..1): tap or drag anywhere along it.
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <bool> enabled: true;
+    /// While a finger is down, and where it is.
+    out property <bool> held: touch.pressed;
+    out property <float> held-value;
+    callback moved(float);
+    callback released(float);
+
+    height: 8px;
+    border-radius: 4px;
+    background: Palette.dark ? #38383A : #E5E5EA;
+
+    Rectangle {
+        x: 0px;
+        width: parent.width * (root.held ? root.held-value : root.value);
+        height: parent.height;
+        border-radius: 4px;
+        background: Palette.text;
+    }
+
+    touch := TouchArea {
+        y: -20px;
+        height: 48px;
+        enabled: root.enabled;
+
+        function follow() {
+            root.held-value = clamp(self.mouse-x / self.width, 0, 1);
+            root.moved(root.held-value);
+        }
+
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                self.follow();
+            } else if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                root.released(root.held-value);
+            }
+        }
+        moved => { self.follow(); }
+    }
+}
+
+/// What every Now Playing screen has: the close button, swipe down to close,
+/// and the volume. Content is positioned in 800x480 coordinates.
+export component NowPlayingFrame inherits Rectangle {
+    background: Palette.background;
+
+    /// A control was used (the shell resets its idle timer).
+    callback activity();
+
+    // Takes taps so nothing underneath reacts.
+    TouchArea {
+        pointer-event(event) => { root.activity(); }
+    }
+
+    SwipeGestureHandler {
+        handle-swipe-down: true;
+        swiped => {
+            if (self.current-position.y - self.pressed-position.y > 60px) {
+                NowPlaying.expanded = false;
+            }
+        }
+
+        Surface {
+            x: 20px;
+            y: 16px;
+            width: 56px;
+            height: 56px;
+            border-radius: 28px;
+            opacity: dismiss.pressed ? 0.6 : 1.0;
+
+            Image {
+                x: 16px;
+                y: 16px;
+                width: 24px;
+                height: 24px;
+                source: Icons.chevron_down;
+                colorize: Palette.text;
+            }
+
+            dismiss := TouchArea {
+                clicked => { root.activity(); NowPlaying.expanded = false; }
+            }
+        }
+
+        @children
+
+        Image {
+            x: 360px;
+            y: 392px;
+            width: 24px;
+            height: 24px;
+            source: Icons.volume_low;
+            colorize: Palette.secondary;
+        }
+
+        Slider {
+            x: 396px;
+            y: 400px;
+            width: 312px;
+            value: NowPlaying.volume;
+            moved(value) => {
+                root.activity();
+                NowPlaying.volume = value;
+                NowPlaying.set-volume(value);
+            }
+        }
+
+        Image {
+            x: 724px;
+            y: 392px;
+            width: 28px;
+            height: 24px;
+            source: Icons.volume_high;
+            colorize: Palette.secondary;
+        }
+    }
+}

@@ -71,25 +71,6 @@ export component HomeScreen inherits Rectangle {
         vertical-alignment: center;
     }
 
-    // Status indicators: Wi-Fi and volume
-    Image {
-        source: Icons.wifi;
-        x: 710px;
-        y: 13px;
-        width: 24px;
-        height: 24px;
-        colorize: HomeStyle.ink;
-    }
-
-    Image {
-        source: Icons.volume_2;
-        x: 748px;
-        y: 13px;
-        width: 24px;
-        height: 24px;
-        colorize: HomeStyle.ink;
-    }
-
     // --- paging ------------------------------------------------------------
     // All tiles sit in one wide strip, 800px per page. The strip follows the
     // finger while dragging, rubber-bands past the ends, and on release settles

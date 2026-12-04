@@ -2,11 +2,13 @@ mod api;
 mod format;
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::collections::HashSet;
 
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use wavelet_core::app::{App, CardStyle, rgb, svg_icon};
-use wavelet_ui::{BrowseTab, Category, MainWindow, RadioState, RadioView, SearchRow, StationCard};
+use wavelet_ui::{
+    BrowseTab, Category, MainWindow, NowPlaying, RadioState, RadioView, SearchRow, StationCard,
+};
 
 use api::{Api, Station};
 
@@ -52,6 +54,10 @@ struct State {
     list: Vec<Station>,
     by_votes: bool,
     favorites: Vec<Station>,
+    /// The stations handed to the player, to find the one it is playing.
+    queued: Vec<Station>,
+    /// Stations voted for since startup.
+    voted: HashSet<String>,
     station: Option<Station>,
     /// The views below the current one (station -> list -> browse).
     nav: Vec<RadioView>,
@@ -174,20 +180,53 @@ fn wire(ui: &MainWindow) {
         let ui = ui.as_weak();
         move || {
             let Some(window) = ui.upgrade() else { return };
-            let favorite = with_state(|s| {
-                let station = s.station.clone()?;
-                let was = s.favorites.iter().any(|f| f.uuid == station.uuid);
-                if was {
-                    s.favorites.retain(|f| f.uuid != station.uuid);
-                } else {
-                    s.favorites.insert(0, station);
-                }
-                save_favorites(&s.favorites);
-                Some(!was)
-            });
-            if let Some(favorite) = favorite {
-                window.global::<RadioState>().set_station_favorite(favorite);
+            if let Some(station) = with_state(|s| s.station.clone()) {
+                flip_favorite(&window, station);
             }
+        }
+    });
+
+    // The Now Playing screen: its buttons act on the station being played.
+    state.on_playing_changed({
+        let ui = ui.as_weak();
+        move || {
+            if let Some(window) = ui.upgrade() {
+                show_playing(&window);
+            }
+        }
+    });
+
+    state.on_toggle_playing_favorite({
+        let ui = ui.as_weak();
+        move || {
+            let Some(window) = ui.upgrade() else { return };
+            if let Some(station) = playing_station(&window) {
+                flip_favorite(&window, station);
+            }
+        }
+    });
+
+    state.on_vote_playing({
+        let ui = ui.as_weak();
+        move || {
+            let Some(window) = ui.upgrade() else { return };
+            let Some(station) = playing_station(&window) else { return };
+            let uuid = station.uuid;
+            // Marked at once, and taken back if the service refuses.
+            if !with_state(|s| s.voted.insert(uuid.clone())) {
+                return;
+            }
+            show_playing(&window);
+
+            let ui = window.as_weak();
+            wavelet_music::handle().spawn(async move {
+                if api().await.vote(&uuid).await.is_err() {
+                    let _ = ui.upgrade_in_event_loop(move |window| {
+                        with_state(|s| s.voted.remove(&uuid));
+                        show_playing(&window);
+                    });
+                }
+            });
         }
     });
 
@@ -323,7 +362,10 @@ fn load_tab(window: &MainWindow, tab: BrowseTab) {
                             state.set_popular(card_model(&stations));
                             spawn_logos(window.as_weak(), &stations, Logos::Popular, request);
                         }
-                        Err(message) => state.set_error(message.into()),
+                        Err(message) => {
+                            tracing::warn!("{message}");
+                            state.set_error(message.into());
+                        }
                     }
                 });
             }
@@ -502,6 +544,42 @@ fn show_station(window: &MainWindow, station: Station) {
 
 // --- playing ----------------------------------------------------------------------
 
+/// The station the player is on, if it is one of ours.
+fn playing_station(window: &MainWindow) -> Option<Station> {
+    let id = window.global::<NowPlaying>().get_station_id();
+    with_state(|s| s.queued.iter().find(|st| st.uuid == id.as_str()).cloned())
+}
+
+/// Updates the heart and thumb on the Now Playing screen.
+fn show_playing(window: &MainWindow) {
+    let id = window.global::<NowPlaying>().get_station_id();
+    let (favorite, voted) = with_state(|s| {
+        (s.favorites.iter().any(|f| f.uuid == id.as_str()), s.voted.contains(id.as_str()))
+    });
+    let state = window.global::<RadioState>();
+    state.set_playing_favorite(favorite);
+    state.set_playing_voted(voted);
+}
+
+/// Adds the station to the favourites, or removes it.
+fn flip_favorite(window: &MainWindow, station: Station) {
+    let (favorite, shown) = with_state(|s| {
+        let was = s.favorites.iter().any(|f| f.uuid == station.uuid);
+        if was {
+            s.favorites.retain(|f| f.uuid != station.uuid);
+        } else {
+            s.favorites.insert(0, station.clone());
+        }
+        save_favorites(&s.favorites);
+        (!was, s.station.as_ref().is_some_and(|open| open.uuid == station.uuid))
+    });
+    // The station screen may be showing the same station.
+    if shown {
+        window.global::<RadioState>().set_station_favorite(favorite);
+    }
+    show_playing(window);
+}
+
 /// Plays `id` (or the open list from the top when `None`).
 fn play(window: &MainWindow, id: Option<String>) {
     let state = window.global::<RadioState>();
@@ -509,13 +587,17 @@ fn play(window: &MainWindow, id: Option<String>) {
 
     let (queue, start, clicked) = with_state(|s| {
         if in_list {
+            s.queued = s.list.clone();
             let start = id.as_ref().and_then(|id| s.list.iter().position(|st| st.uuid == *id)).unwrap_or(0);
             let clicked = s.list.get(start).map(|st| st.uuid.clone());
             (s.list.iter().map(format::track).collect::<Vec<_>>(), start, clicked)
         } else {
             let station = s.station.clone().filter(|st| id.as_deref().is_none_or(|id| id == st.uuid));
             match station {
-                Some(station) => (vec![format::track(&station)], 0, Some(station.uuid)),
+                Some(station) => {
+                    s.queued = vec![station.clone()];
+                    (vec![format::track(&station)], 0, Some(station.uuid))
+                }
                 None => (Vec::new(), 0, None),
             }
         }
@@ -651,26 +733,28 @@ fn spawn_logos(ui: Weak<MainWindow>, stations: &[Station], target: Logos, reques
 
 // --- favourites on disk -----------------------------------------------------------
 
-fn favorites_path() -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(config.join("wavelet").join("radio_favorites.json"))
+const FAVORITES_FILE: &str = "radio_favorites.toml";
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Favorites {
+    #[serde(default)]
+    stations: Vec<Station>,
 }
 
 fn load_favorites() -> Vec<Station> {
-    favorites_path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
+    if let Some(favorites) = wavelet_config::load::<Favorites>(FAVORITES_FILE) {
+        return favorites.stations;
+    }
+    // Earlier versions wrote JSON.
+    wavelet_config::config_dir()
+        .and_then(|folder| std::fs::read_to_string(folder.join("radio_favorites.json")).ok())
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
 }
 
 fn save_favorites(favorites: &[Station]) {
-    let Some(path) = favorites_path() else { return };
-    if let Some(folder) = path.parent() {
-        let _ = std::fs::create_dir_all(folder);
-    }
-    if let Ok(text) = serde_json::to_string_pretty(favorites) {
-        let _ = std::fs::write(path, text);
+    let favorites = Favorites { stations: favorites.to_vec() };
+    if let Err(error) = wavelet_config::save(FAVORITES_FILE, &favorites) {
+        tracing::warn!("couldn't save the favourite stations: {error}");
     }
 }

@@ -1,7 +1,8 @@
-import { Theme } from "@wavelet/theme.slint";
+import { Theme, Motion } from "@wavelet/theme.slint";
 import { BackButton, Palette } from "@wavelet/chrome.slint";
 import { MiniPlayer } from "@wavelet/mini_player.slint";
 import { FormRow, PrimaryButton } from "@wavelet_music/forms.slint";
+import { TextEntry } from "@wavelet/types.slint";
 import { MusicState } from "@wavelet_music/state.slint";
 
 export component LoginView inherits Rectangle {
@@ -9,13 +10,23 @@ export component LoginView inherits Rectangle {
 
     background: Palette.background;
 
+    // Tapping the empty background closes the keyboard.
+    TouchArea {
+        clicked => { TextEntry.done(); }
+    }
+
     function submit() {
+        TextEntry.done();
         if (!MusicState.busy) {
             MusicState.sign-in-navidrome(server-field.text, user-field.text, password-field.text);
         }
     }
 
+    // The header would be cut off by the top edge once the screen slides up for
+    // the keyboard, so it fades out instead.
     BackButton {
+        opacity: TextEntry.active ? 0 : 1;
+        animate opacity { duration: Motion.quick; easing: Motion.standard; }
         clicked => { root.back(); }
     }
 
@@ -25,6 +36,8 @@ export component LoginView inherits Rectangle {
         width: 600px;
         height: 38px;
         text: "Sign In to Navidrome";
+        opacity: TextEntry.active ? 0 : 1;
+        animate opacity { duration: Motion.quick; easing: Motion.standard; }
         color: Palette.text;
         font-family: Theme.font;
         font-size: 26px;
@@ -56,6 +69,7 @@ export component LoginView inherits Rectangle {
         border-radius: 24px;
 
         server-field := FormRow {
+            rows-below: 120px;
             y: 0px;
             width: parent.width;
             label: "Server";
@@ -63,6 +77,7 @@ export component LoginView inherits Rectangle {
             accepted => { user-field.focus-input(); }
         }
         user-field := FormRow {
+            rows-below: 60px;
             y: 60px;
             width: parent.width;
             label: "User Name";
@@ -76,6 +91,7 @@ export component LoginView inherits Rectangle {
             placeholder: "Required";
             password: true;
             separator: false;
+            action-label: "Sign In";
             accepted => { root.submit(); }
         }
     }

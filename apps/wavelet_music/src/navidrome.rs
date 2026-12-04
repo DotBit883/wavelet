@@ -184,6 +184,7 @@ fn track_from(song: &Child) -> Track {
         seconds: song.duration.unwrap_or(0).max(0) as u32,
         suffix: song.suffix.clone(),
         stream: None,
+        live: None,
     }
 }
 
@@ -536,6 +537,7 @@ pub(crate) mod tests {
                 seconds: 1,
                 suffix: Some("wav".into()),
                 stream: None,
+                live: None,
             };
             fetch_audio(&client, &track).await.unwrap()
         });

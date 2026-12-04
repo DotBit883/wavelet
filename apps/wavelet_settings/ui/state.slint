@@ -1,0 +1,64 @@
+// The contract between the settings screens and apps/wavelet_settings/src.
+// Most pages are lists of rows that Rust describes.
+
+/// `kind`: "nav" (chevron), "info", "toggle", "check", "action", "danger",
+/// "input" (a text field) or "network" (a Wi-Fi network).
+export struct SettingsRow {
+    id: string,
+    title: string,
+    value: string,
+    kind: string,
+    /// Toggle on, row checked, or network joined.
+    on: bool,
+    /// Password field, or secured network.
+    secret: bool,
+}
+
+export struct SettingsSection {
+    rows: [SettingsRow],
+}
+
+/// One of the four cards on the System page.
+export struct SystemStat {
+    title: string,
+    value: string,
+    detail: string,
+    /// 0..1
+    level: float,
+}
+
+export struct LogLine {
+    time: string,
+    level: string,
+    source: string,
+    message: string,
+}
+
+export global SettingsState {
+    /// "main", or the page on top of the stack.
+    in property <string> page: "main";
+    in property <string> title;
+    in property <[SettingsSection]> sections;
+    /// A line under the rows: progress or what went wrong.
+    in property <string> notice;
+    in property <[SystemStat]> stats;
+    in property <[LogLine]> logs;
+    in property <int> log-level;
+    in property <bool> log-paused;
+    /// Set while asking "are you sure?".
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+
+    callback open(string);                       // a page
+    callback back();
+    callback home();                             // the app was opened
+    callback activate(string);                   // a row
+    callback info(string);                       // a network's info button
+    callback toggled(string, bool);
+    callback edited(string, string);             // an input row
+    callback submitted(string);
+    callback confirmed();
+    callback cancelled();
+    callback choose-log-level(int);
+    callback toggle-log-pause();
+}

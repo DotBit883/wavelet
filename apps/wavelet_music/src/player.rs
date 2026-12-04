@@ -11,7 +11,9 @@ use std::{
 };
 
 use tokio::runtime::Handle;
+use tracing::{info, warn};
 
+use crate::equalizer::Equalized;
 use crate::model::Track;
 use crate::source::Source;
 use crate::stream::{StreamReader, http};
@@ -22,19 +24,43 @@ enum Audio {
     Stream(StreamReader),
 }
 
+/// "Previous" later than this into a song restarts it instead.
+const RESTART_AFTER: Duration = Duration::from_secs(3);
+
+/// A decoder for a downloaded song. The length is what makes it seekable.
+fn decode(bytes: Vec<u8>) -> Result<rodio::Decoder<Cursor<Vec<u8>>>, rodio::decoder::DecoderError> {
+    let length = bytes.len() as u64;
+    rodio::Decoder::builder().with_data(Cursor::new(bytes)).with_byte_len(length).build()
+}
+
 /// What the rest of the app needs to know about playback.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     /// The current song; `None` when nothing has been started.
     pub track: Option<Track>,
     pub playing: bool,
+    /// How far into the song playback is.
+    pub position: Duration,
+    /// Where `track` is in the queue, and how long the queue is.
+    pub index: usize,
+    pub queue_length: usize,
 }
 
 enum Command {
     Play { queue: Vec<Track>, start: usize },
     Toggle,
     Next,
+    Previous,
+    /// Pauses or continues; unlike `Toggle`, says which.
+    Pause(bool),
+    /// Plays, also bringing back what `Stop` put away.
+    Resume,
+    /// Drops what `Resume` would bring back (signing out).
+    Forget,
+    /// To a fraction (0..1) of the current song.
+    Seek(f32),
     Stop,
+    SetVolume(f32),
     /// A download finished. `generation` is the request it answers.
     Downloaded { generation: u64, index: usize, audio: Result<Audio, String> },
 }
@@ -80,8 +106,36 @@ impl Player {
         let _ = self.commands.send(Command::Next);
     }
 
+    /// Back to the start of the song, or to the one before it when the song
+    /// has only just begun.
+    pub fn previous(&self) {
+        let _ = self.commands.send(Command::Previous);
+    }
+
+    /// Jumps to `fraction` (0..1) of the current song. Live streams ignore it.
+    pub fn seek(&self, fraction: f32) {
+        let _ = self.commands.send(Command::Seek(fraction));
+    }
+
+    pub fn pause(&self, paused: bool) {
+        let _ = self.commands.send(Command::Pause(paused));
+    }
+
+    pub fn resume(&self) {
+        let _ = self.commands.send(Command::Resume);
+    }
+
+    pub fn forget(&self) {
+        let _ = self.commands.send(Command::Forget);
+    }
+
     pub fn stop(&self) {
         let _ = self.commands.send(Command::Stop);
+    }
+
+    /// 0.0 (silent) to 1.0 (full). Kept for the songs that follow.
+    pub fn set_volume(&self, volume: f32) {
+        let _ = self.commands.send(Command::SetVolume(volume));
     }
 }
 
@@ -121,6 +175,9 @@ struct Engine {
     /// The song after the current one, once downloaded: (queue index, audio).
     prefetched: Option<(usize, Vec<u8>)>,
     loading: bool,
+    volume: f32,
+    /// The queue and position `Stop` put away.
+    stopped: Option<(Vec<Track>, usize)>,
 }
 
 impl Engine {
@@ -142,6 +199,8 @@ impl Engine {
             generation: 0,
             prefetched: None,
             loading: false,
+            volume: 1.0,
+            stopped: None,
         }
     }
 
@@ -184,13 +243,66 @@ impl Engine {
                     self.finish();
                 }
             }
+            Command::Previous => {
+                if self.queue.is_empty() {
+                    return;
+                }
+                let position = self.player.as_ref().map(|player| player.get_pos()).unwrap_or_default();
+                if self.index > 0 && position < RESTART_AFTER {
+                    self.start_track(self.index - 1);
+                } else if self.seek_to(Duration::ZERO) {
+                    self.publish();
+                } else {
+                    self.start_track(self.index);
+                }
+            }
+            Command::Seek(fraction) => {
+                let seconds = self.queue.get(self.index).map_or(0, |track| track.seconds);
+                if seconds > 0 && self.seek_to(Duration::from_secs_f32(seconds as f32 * fraction.clamp(0.0, 1.0))) {
+                    self.publish();
+                }
+            }
+            Command::Pause(paused) => match &self.player {
+                Some(player) => {
+                    if paused {
+                        player.pause();
+                    } else {
+                        player.play();
+                    }
+                    self.publish();
+                }
+                None => {}
+            },
+            Command::Resume => match &self.player {
+                Some(player) => {
+                    player.play();
+                    self.publish();
+                }
+                None if self.loading => {}
+                None if !self.queue.is_empty() => self.start_track(self.index),
+                None => {
+                    if let Some((queue, index)) = self.stopped.take() {
+                        self.queue = queue;
+                        self.start_track(index);
+                    }
+                }
+            },
+            Command::Forget => self.stopped = None,
             Command::Stop => {
                 self.generation += 1;
-                self.queue.clear();
+                if !self.queue.is_empty() {
+                    self.stopped = Some((std::mem::take(&mut self.queue), self.index));
+                }
                 self.prefetched = None;
                 self.player = None;
                 self.loading = false;
                 (self.on_change)(Snapshot::default());
+            }
+            Command::SetVolume(volume) => {
+                self.volume = volume.clamp(0.0, 1.0);
+                if let Some(player) = &self.player {
+                    player.set_volume(self.volume);
+                }
             }
             Command::Downloaded { generation, index, audio } => {
                 if generation != self.generation {
@@ -211,7 +323,12 @@ impl Engine {
         }
     }
 
-    /// Runs a few times a second: moves on when the current song has ended.
+    /// False when nothing is loaded or it cannot seek.
+    fn seek_to(&self, position: Duration) -> bool {
+        self.player.as_ref().is_some_and(|player| player.try_seek(position).is_ok())
+    }
+
+    /// Runs a few times a second: reports progress, and moves on when the current song has ended.
     fn tick(&mut self) {
         let ended = self.player.as_ref().is_some_and(|player| player.empty());
         if ended {
@@ -220,6 +337,8 @@ impl Engine {
             } else {
                 self.finish();
             }
+        } else if self.player.as_ref().is_some_and(|player| !player.is_paused()) {
+            self.publish();
         }
     }
 
@@ -232,6 +351,9 @@ impl Engine {
     }
 
     fn start_track(&mut self, index: usize) {
+        if let Some(track) = self.queue.get(index) {
+            info!("playing \"{}\"", track.title);
+        }
         self.generation += 1;
         self.index = index;
         self.player = None;
@@ -280,17 +402,16 @@ impl Engine {
         let Some(device) = &self.device else { return };
 
         let player = rodio::Player::connect_new(device.mixer());
+        player.set_volume(self.volume);
         let appended = match audio {
-            Audio::Bytes(bytes) => rodio::Decoder::try_from(Cursor::new(bytes))
-                .map(|source| player.append(source))
-                .is_ok(),
+            Audio::Bytes(bytes) => decode(bytes).map(|source| player.append(Equalized::new(source))).is_ok(),
             Audio::Stream(stream) => {
                 let hint = self.queue.get(self.index).and_then(|track| track.suffix.clone());
                 let mut builder = rodio::Decoder::builder().with_data(stream).with_seekable(false);
                 if let Some(hint) = hint {
                     builder = builder.with_hint(&hint);
                 }
-                builder.build().map(|source| player.append(source)).is_ok()
+                builder.build().map(|source| player.append(Equalized::new(source))).is_ok()
             }
         };
         if !appended {
@@ -309,6 +430,9 @@ impl Engine {
 
     /// A song could not be fetched or decoded: move on to the next one, or stop.
     fn skip_failed(&mut self) {
+        if let Some(track) = self.queue.get(self.index) {
+            warn!("couldn't play \"{}\"", track.title);
+        }
         if self.index + 1 < self.queue.len() {
             self.start_track(self.index + 1);
         } else {
@@ -321,6 +445,9 @@ impl Engine {
             track: self.queue.get(self.index).cloned(),
             playing: self.player.as_ref().is_some_and(|player| !player.is_paused())
                 || self.loading,
+            position: self.player.as_ref().map(|player| player.get_pos()).unwrap_or_default(),
+            index: self.index,
+            queue_length: self.queue.len(),
         });
     }
 }
@@ -359,6 +486,7 @@ mod tests {
             seconds: 1,
             suffix: Some("wav".into()),
                 stream: None,
+                live: None,
         };
         player.play(vec![track("s1", "One"), track("s1", "Two")], 0);
 
@@ -402,6 +530,7 @@ mod tests {
                 seconds: 0,
                 suffix: Some("wav".into()),
                 stream: Some(format!("http://{server}/live")),
+                live: None,
             }],
             0,
         );
@@ -440,6 +569,7 @@ mod tests {
                     seconds: 0,
                     suffix: Some(hint.into()),
                     stream: Some(url.into()),
+                    live: None,
                 }],
                 0,
             );
@@ -450,6 +580,30 @@ mod tests {
             assert!(last.playing, "{hint} should still be playing after 6 s: {seen:?}");
             player.stop();
         }
+    }
+
+    #[test]
+    fn downloaded_songs_can_seek_both_ways() {
+        use rodio::Source as _;
+
+        // Two seconds of silence: 8 kHz, mono, 16-bit WAV.
+        let data = 32_000u32;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend([1u16, 1].iter().flat_map(|v| v.to_le_bytes()));
+        wav.extend([8_000u32, 16_000].iter().flat_map(|v| v.to_le_bytes()));
+        wav.extend([2u16, 16].iter().flat_map(|v| v.to_le_bytes()));
+        wav.extend(b"data");
+        wav.extend(data.to_le_bytes());
+        wav.resize(wav.len() + data as usize, 0);
+
+        let mut song = decode(wav).unwrap();
+        song.try_seek(Duration::from_millis(1500)).unwrap();
+        song.try_seek(Duration::from_millis(200)).unwrap();
+        // 1.8 s left after seeking back.
+        assert_eq!(song.count(), 14_400);
     }
 
     #[test]

@@ -15,6 +15,7 @@ use jellyfin_client::{
 use reqwest::StatusCode;
 use serde::Deserialize;
 
+use crate::account::Account;
 use crate::model::{Detail, Hit, HitKind, Item, Kind, SEARCH_ALBUMS, SEARCH_ARTISTS, SEARCH_SONGS, Track};
 use crate::navidrome::normalize_address;
 
@@ -40,6 +41,7 @@ pub struct Api {
     /// The `Authorization` header, token included.
     authorization: String,
     user_id: String,
+    token: String,
 }
 
 impl Api {
@@ -55,7 +57,17 @@ impl Api {
             base: session.server_url.trim_end_matches('/').to_owned(),
             authorization: authorization_header(&identity()?, Some(&session.access_token)),
             user_id: session.user_id.clone(),
+            token: session.access_token.clone(),
         })
+    }
+
+    /// What to remember to sign in again without the password.
+    pub(crate) fn account(&self) -> Account {
+        Account::Jellyfin {
+            server: self.base.clone(),
+            access_token: self.token.clone(),
+            user_id: self.user_id.clone(),
+        }
     }
 
     fn get(&self, path: &str, query: &[(&str, String)]) -> reqwest::RequestBuilder {
@@ -116,6 +128,20 @@ pub async fn connect_password(
         device_id: "wavelet-device".into(),
     };
     let api = Api::new(&session)?;
+    let items = library(&api).await?;
+    Ok((api, items))
+}
+
+/// Signs in again with a remembered token, then loads the library.
+pub async fn resume(server: &str, access_token: &str, user_id: &str) -> Result<(Api, Vec<Item>), String> {
+    let api = Api::new(&StoredSession {
+        server_url: server.to_owned(),
+        access_token: access_token.to_owned(),
+        user_id: user_id.to_owned(),
+        user_name: String::new(),
+        server_id: String::new(),
+        device_id: "wavelet-device".into(),
+    })?;
     let items = library(&api).await?;
     Ok((api, items))
 }
@@ -460,6 +486,7 @@ impl Dto {
             seconds: (self.run_time_ticks.unwrap_or(0).max(0) / TICKS_PER_SECOND) as u32,
             suffix: self.container.clone(),
             stream: None,
+            live: None,
         }
     }
 }
@@ -747,6 +774,7 @@ mod tests {
                 seconds: 1,
                 suffix: Some("wav".into()),
                 stream: None,
+                live: None,
             };
             let audio = fetch_audio(&api, &track).await.unwrap();
             assert_eq!(&audio[..4], b"RIFF");

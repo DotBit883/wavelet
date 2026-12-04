@@ -3,6 +3,7 @@ resolver = "3"
 members = ["apps/*", "shell/*"]
 
 [workspace.dependencies]
+wavelet_config = { path = "shell/wavelet_config" }
 wavelet_core = { path = "shell/wavelet_core" }
 wavelet_ui = { path = "shell/wavelet_ui" }
 

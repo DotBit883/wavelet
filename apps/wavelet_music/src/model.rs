@@ -31,6 +31,21 @@ pub struct Track {
     /// A live stream (internet radio). Streamed as it arrives instead of being
     /// downloaded first, and `cover_id` may then be a picture URL.
     pub stream: Option<String>,
+    /// Set for live stations: what the player and Now Playing show about them.
+    pub live: Option<Live>,
+}
+
+/// The extra details of a live station.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Live {
+    /// "Jazz"
+    pub genre: String,
+    /// "AAC • 128 kbps"
+    pub format: String,
+    /// Shown on the placeholder logo.
+    pub initials: String,
+    /// Colour of the placeholder logo (0..7).
+    pub hue: i32,
 }
 
 /// What an album, playlist or artist screen shows.

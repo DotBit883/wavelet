@@ -1,3 +1,4 @@
+mod backlight;
 mod shell;
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -5,11 +6,14 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 use slint::{ComponentHandle, Timer, TimerMode};
 use wavelet_core::app::App;
 use slint::platform::{Key, WindowEvent};
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use wavelet_ui::{KeyboardEvents, MainWindow};
 
 use shell::Shell;
 
 fn main() -> Result<(), slint::PlatformError> {
+    wavelet_core::logging::init();
+    tracing::info!("wavelet {} starting", env!("CARGO_PKG_VERSION"));
     let apps: Vec<Box<dyn App>> = vec![
         // TODO (dot): Apple Music
         // TODO (dot): Deezer
@@ -75,6 +79,45 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // Every touch and key press, wherever it lands, keeps the screen awake.
+    // (Widgets keep the events they handle, so the UI cannot see them all.)
+    {
+        use winit::event::WindowEvent as Input;
+        let ui_weak = ui.as_weak();
+        let shell = shell.clone();
+        ui.window().on_winit_window_event(move |_, event| {
+            let press = match event {
+                Input::MouseInput { state, .. } => state.is_pressed(),
+                Input::Touch(touch) => touch.phase == winit::event::TouchPhase::Started,
+                Input::KeyboardInput { event, .. } => event.state.is_pressed(),
+                Input::CursorMoved { .. } | Input::MouseWheel { .. } => false,
+                _ => return EventResult::Propagate,
+            };
+            let Some(ui) = ui_weak.upgrade() else { return EventResult::Propagate };
+            let mut shell = shell.borrow_mut();
+            let woke = shell.activity();
+            if woke {
+                shell.sync(&ui);
+            }
+            // The press that wakes the screen does nothing else.
+            if woke && press { EventResult::PreventDefault } else { EventResult::Propagate }
+        });
+    }
+
+    let mut panel = backlight::Backlight::find();
+
+    // Brightness follows the slider as it moves.
+    let fast = Timer::default();
+    {
+        let ui_weak = ui.as_weak();
+        let shell = shell.clone();
+        fast.start(TimerMode::Repeated, Duration::from_millis(100), move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                shell.borrow().sync_backlight(&ui, &mut panel);
+            }
+        });
+    }
+
     // Once per second: refresh the clock and check for idleness.
     let timer = Timer::default();
     {
@@ -83,6 +126,7 @@ fn main() -> Result<(), slint::PlatformError> {
         timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             Shell::sync_clock(&ui);
+            wavelet_config::flush();
 
             let mut shell = shell.borrow_mut();
             if shell.tick() {
@@ -94,7 +138,9 @@ fn main() -> Result<(), slint::PlatformError> {
     Shell::sync_clock(&ui);
     shell.borrow().sync(&ui);
 
-    ui.run()
+    let result = ui.run();
+    wavelet_config::flush();
+    result
 }
 
 /// Delivers one key press (and release) to the focused item, as a keyboard would.

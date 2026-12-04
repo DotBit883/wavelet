@@ -1,16 +1,22 @@
 import { Theme, Motion } from "theme.slint";
-import { AppEntry, Clock, HomeStyle, KeyboardEvents, NowPlaying, ScreensaverStyle, SearchRow } from "types.slint";
+import { AppEntry, Clock, HomeStyle, KeyboardEvents, NowPlaying, ScreensaverStyle, SearchRow, TextEntry, Preferences } from "types.slint";
+import { Keyboard } from "keyboard.slint";
 import { HomeScreen } from "home.slint";
+import { Palette } from "chrome.slint";
 import { ScreensaverScreen } from "screensaver.slint";
 import { JellyfinScreen } from "@wavelet_jellyfin/jellyfin.slint";
 import { NavidromeScreen } from "@wavelet_navidrome/navidrome.slint";
 import { LibraryFilter, LibraryItem, LibraryKind, MusicState, MusicView, TrackRow } from "@wavelet_music/state.slint";
 import { RadioBrowserScreen } from "@wavelet_radiobrowser/radiobrowser.slint";
+import { RadioNowPlaying } from "@wavelet_radiobrowser/now_playing.slint";
+import { MusicNowPlaying } from "@wavelet_music/now_playing.slint";
 import { BrowseTab, Category, RadioState, RadioView, StationCard } from "@wavelet_radiobrowser/state.slint";
 import { YoutubeMusicScreen } from "@wavelet_youtube_music/youtube_music.slint";
 import { SettingsScreen } from "@wavelet_settings/settings.slint";
+import { SettingsState, SettingsRow, SettingsSection, SystemStat, LogLine } from "@wavelet_settings/state.slint";
 
-export { AppEntry, Clock, HomeStyle, KeyboardEvents, NowPlaying, ScreensaverStyle, SearchRow }
+export { SettingsState, SettingsRow, SettingsSection, SystemStat, LogLine }
+export { Preferences, AppEntry, Clock, HomeStyle, KeyboardEvents, NowPlaying, ScreensaverStyle, SearchRow }
 
 // Per-app globals, structs and enums that the app crates use from Rust.
 export { LibraryFilter, LibraryItem, LibraryKind, MusicState, MusicView, TrackRow }
@@ -29,6 +35,7 @@ export component MainWindow inherits Window {
     default-font-family: Theme.font;
 
     in property <Screen> screen: Screen.home;
+    in property <bool> screen-off;
     in property <[AppEntry]> apps;
     in property <int> page;
     in property <int> page-count;
@@ -55,6 +62,49 @@ export component MainWindow inherits Window {
     // 0 = awake, 1 = screensaver. The screensaver fades over the home screen.
     property <float> saver-progress: root.screen == Screen.screensaver ? 1 : 0;
     animate saver-progress { duration: 700ms; easing: Motion.standard; }
+
+    // 0 = closed, 1 = the Now Playing screen covers the home screen or app.
+    property <float> player-progress: NowPlaying.expanded && NowPlaying.active ? 1 : 0;
+    animate player-progress { duration: Motion.screen; easing: Motion.standard; }
+    changed player-progress => {
+        if root.player-progress == 1 {
+            root.activity();
+        }
+    }
+
+    // Which of the two it is; kept while the close animation plays (Stop has
+    // already cleared the player by then).
+    property <bool> shown-live;
+    property <bool> live-now: NowPlaying.live;
+    changed live-now => {
+        if NowPlaying.active {
+            root.shown-live = NowPlaying.live;
+        }
+    }
+    property <bool> expanded-now: NowPlaying.expanded;
+    changed expanded-now => {
+        if NowPlaying.expanded {
+            root.shown-live = NowPlaying.live;
+        }
+    }
+
+    // The keyboard (248px high) and how far the screen slides up so the
+    // focused field stays above it.
+    property <length> canvas-top: (root.height - 480px) / 2;
+    property <length> keyboard-shift: TextEntry.active
+        ? max(0px, TextEntry.field-bottom - root.canvas-top - 216px)
+        : 0px;
+    animate keyboard-shift { duration: Motion.quick; easing: Motion.standard; }
+    changed keyboard-shift => { TextEntry.shift = root.keyboard-shift; }
+
+    // Leaving the screen closes the keyboard.
+    changed screen => { TextEntry.done(); }
+    property <bool> typing: TextEntry.active;
+    changed typing => {
+        if !root.typing {
+            focus.focus();
+        }
+    }
 
     // Any pointer or key input. Rust uses it to wake and to reset the idle timer.
     callback activity();
@@ -130,7 +180,7 @@ export component MainWindow inherits Window {
             // Fixed 800x480 canvas, counter-offset so it never moves.
             Rectangle {
                 x: -parent.x;
-                y: -parent.y;
+                y: -parent.y - root.keyboard-shift;
                 width: 800px;
                 height: 480px;
 
@@ -153,6 +203,37 @@ export component MainWindow inherits Window {
         }
     }
 
+    if TextEntry.active: Keyboard {
+        x: (parent.width - 800px) / 2;
+        y: root.canvas-top + 232px;
+        action-label: TextEntry.action-label;
+    }
+
+    // Slides up from the bottom, over whatever opened it.
+    if root.player-progress > 0.001: Rectangle {
+        y: (1 - root.player-progress) * parent.height;
+        width: parent.width;
+        height: parent.height;
+        background: Palette.background;
+
+        TouchArea { }
+
+        if root.shown-live: RadioNowPlaying {
+            x: (parent.width - 800px) / 2;
+            y: (parent.height - 480px) / 2;
+            width: 800px;
+            height: 480px;
+            activity => { root.activity(); }
+        }
+        if !root.shown-live: MusicNowPlaying {
+            x: (parent.width - 800px) / 2;
+            y: (parent.height - 480px) / 2;
+            width: 800px;
+            height: 480px;
+            activity => { root.activity(); }
+        }
+    }
+
     if root.saver-progress > 0.001: Rectangle {
         opacity: root.saver-progress;
 
@@ -162,6 +243,18 @@ export component MainWindow inherits Window {
         }
 
         ScreensaverScreen { }
+    }
+
+    // Software dimming: lies over everything and takes no input.
+    if Preferences.dim > 0: Rectangle {
+        background: black.with-alpha(Preferences.dim);
+    }
+
+    if root.screen-off: Rectangle {
+        background: black;
+        TouchArea {
+            pointer-event(event) => { root.activity(); }
+        }
     }
 
     init => { focus.focus(); }

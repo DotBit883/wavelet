@@ -1,6 +1,7 @@
 import { Theme, Motion } from "@wavelet/theme.slint";
 import { BackButton, Palette } from "@wavelet/chrome.slint";
 import { FormRow, PrimaryButton } from "@wavelet_music/forms.slint";
+import { TextEntry } from "@wavelet/types.slint";
 import { MusicState } from "@wavelet_music/state.slint";
 
 component Segment inherits Rectangle {
@@ -48,6 +49,11 @@ export component LoginView inherits Rectangle {
 
     background: Palette.background;
 
+    // Tapping the empty background closes the keyboard.
+    TouchArea {
+        clicked => { TextEntry.done(); }
+    }
+
     // 0 = password, 1 = Quick Connect
     property <int> method: 0;
     property <bool> waiting: MusicState.quick-code != "";
@@ -66,18 +72,24 @@ export component LoginView inherits Rectangle {
     }
 
     function submit() {
+        TextEntry.done();
         if (!MusicState.busy) {
             MusicState.sign-in-jellyfin(root.server, root.user, root.password);
         }
     }
 
     function get-code() {
+        TextEntry.done();
         if (!MusicState.busy) {
             MusicState.quick-connect-start(root.quick-server);
         }
     }
 
+    // Slid off the top while the keyboard is open: fade out rather than leave
+    // their edges and shadows peeking in.
     BackButton {
+        opacity: TextEntry.active ? 0 : 1;
+        animate opacity { duration: Motion.quick; easing: Motion.standard; }
         clicked => {
             root.leave-quick-connect();
             root.back();
@@ -92,6 +104,8 @@ export component LoginView inherits Rectangle {
         height: 56px;
         border-radius: 28px;
         background: Palette.bar;
+        opacity: TextEntry.active ? 0 : 1;
+        animate opacity { duration: Motion.quick; easing: Motion.standard; }
 
         Rectangle {
             x: 4px + root.method * 156px;
@@ -108,6 +122,7 @@ export component LoginView inherits Rectangle {
             text: "Password";
             selected: root.method == 0;
             clicked => {
+                TextEntry.done();
                 root.leave-quick-connect();
                 root.method = 0;
             }
@@ -116,7 +131,10 @@ export component LoginView inherits Rectangle {
             x: 160px; y: 4px; width: 156px; height: 48px;
             text: "Quick Connect";
             selected: root.method == 1;
-            clicked => { root.method = 1; }
+            clicked => {
+                TextEntry.done();
+                root.method = 1;
+            }
         }
     }
 
@@ -145,6 +163,7 @@ export component LoginView inherits Rectangle {
             border-radius: 24px;
 
             server-field := FormRow {
+                rows-below: 120px;
                 text <=> root.server;
                 y: 0px;
                 width: parent.width;
@@ -153,6 +172,7 @@ export component LoginView inherits Rectangle {
                 accepted => { user-field.focus-input(); }
             }
             user-field := FormRow {
+                rows-below: 60px;
                 text <=> root.user;
                 y: 60px;
                 width: parent.width;
@@ -168,6 +188,7 @@ export component LoginView inherits Rectangle {
                 placeholder: "Required";
                 password: true;
                 separator: false;
+                action-label: "Sign In";
                 accepted => { root.submit(); }
             }
         }
@@ -213,6 +234,7 @@ export component LoginView inherits Rectangle {
                 label: "Server";
                 placeholder: "music.example.com";
                 separator: false;
+                action-label: "Get Code";
                 accepted => { root.get-code(); }
             }
         }

@@ -1,4 +1,6 @@
-import { SearchRow } from "@wavelet/types.slint";
+import { RadioStyle, SearchRow } from "@wavelet/types.slint";
+
+export { RadioStyle }
 
 // The contract between the RadioBrowser screens and the RadioBrowser logic
 // (apps/wavelet_radiobrowser/src). The UI reads properties and calls callbacks;
@@ -34,20 +36,6 @@ export struct Category {
     hue: int,
 }
 
-/// The coloured gradients behind logos and swatches (Figma palette).
-export global RadioStyle {
-    pure public function gradient(hue: int) -> brush {
-        return mod(hue, 8) == 0 ? @linear-gradient(135deg, #64D2FF 0%, #0A84FF 100%)
-            : mod(hue, 8) == 1 ? @linear-gradient(135deg, #BF5AF2 0%, #5E5CE6 100%)
-            : mod(hue, 8) == 2 ? @linear-gradient(135deg, #30D158 0%, #248A3D 100%)
-            : mod(hue, 8) == 3 ? @linear-gradient(135deg, #FF9F0A 0%, #FF375F 100%)
-            : mod(hue, 8) == 4 ? @linear-gradient(135deg, #FF453A 0%, #BF2A1F 100%)
-            : mod(hue, 8) == 5 ? @linear-gradient(135deg, #FFD60A 0%, #FF9F0A 100%)
-            : mod(hue, 8) == 6 ? @linear-gradient(135deg, #AC8E68 0%, #6E5A3C 100%)
-            : @linear-gradient(135deg, #40C8E0 0%, #0A6C7A 100%);
-    }
-}
-
 export global RadioState {
     in-out property <RadioView> view: RadioView.browse;
     in-out property <BrowseTab> tab: BrowseTab.popular;
@@ -78,6 +66,14 @@ export global RadioState {
     /// The Browse screen appeared: load what it shows.
     callback screen-opened();
     callback select-tab(BrowseTab);
+    // The station being played, on the Now Playing screen.
+    in property <bool> playing-favorite;
+    in property <bool> playing-voted;
+    /// Now Playing opened, or moved to another station.
+    callback playing-changed();
+    callback toggle-playing-favorite();
+    callback vote-playing();
+
     callback open-station(string);               // id
     callback open-category(string);              // id, in the current tab
     callback open-tag(string);                   // a genre by name, from a station's tags

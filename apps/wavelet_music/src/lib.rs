@@ -6,13 +6,17 @@
 //! session over with [`Signin::succeed`]. Only one service is signed in at a
 //! time: signing in to the other replaces it.
 
+mod account;
+mod equalizer;
 pub mod jellyfin;
 mod model;
+pub mod mpd;
 pub mod navidrome;
 mod player;
 mod source;
 mod stream;
 
+use tracing::{info, warn};
 use std::{
     cell::{Cell, RefCell},
     sync::{
@@ -29,9 +33,10 @@ use wavelet_ui::{
     LibraryFilter, LibraryItem, LibraryKind, MainWindow, MusicState, MusicView, NowPlaying, SearchRow, TrackRow,
 };
 
-pub use model::{Cover, Item, Kind, Track};
+pub use model::{Cover, Item, Kind, Live, Track};
 pub use source::Source;
 
+use account::Account;
 use model::{Detail, Hit, HitKind};
 use player::{Player, Snapshot};
 
@@ -39,7 +44,7 @@ use player::{Player, Snapshot};
 const CARD_COVER_SIZE: i32 = 200;
 const ROW_COVER_SIZE: i32 = 96;
 const ALBUM_ROW_COVER_SIZE: i32 = 128;
-const NOW_PLAYING_COVER_SIZE: i32 = 128;
+const NOW_PLAYING_COVER_SIZE: i32 = 256;
 
 // Network work and playback are shared by both apps.
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
@@ -102,9 +107,12 @@ pub fn install(ui: &MainWindow) {
 
         move || {
             SESSION.fetch_add(1, Ordering::SeqCst);
+            Account::forget();
             *SOURCE.lock().unwrap() = None;
             HISTORY.with(|history| history.borrow_mut().clear());
             player.stop();
+            player.forget();
+            info!("signed out");
 
             if let Some(window) = ui.upgrade() {
                 reset(&window.global::<MusicState>());
@@ -295,10 +303,130 @@ pub fn install(ui: &MainWindow) {
         let player = player.clone();
         move || player.toggle()
     });
-    now_playing.on_next(move || player.next());
+    now_playing.on_next({
+        let player = player.clone();
+        move || player.next()
+    });
+    now_playing.on_previous({
+        let player = player.clone();
+        move || player.previous()
+    });
+    now_playing.on_seek({
+        let player = player.clone();
+        move |fraction| player.seek(fraction)
+    });
+    now_playing.on_stop({
+        let player = player.clone();
+        move || player.stop()
+    });
+    now_playing.on_set_volume(|volume| {
+        wavelet_config::update(|settings| settings.volume = volume);
+        apply_sound_settings();
+    });
+
+    // Pick up where the last run left off.
+    now_playing.set_volume(wavelet_config::settings().volume);
+    apply_sound_settings();
+    apply_remote_settings(ui);
+    if let Some(account) = Account::load() {
+        handle().spawn(resume(begin_signin(ui), account));
+    }
+}
+
+/// What the remote control server reports.
+static PLAYBACK: Mutex<Option<mpd::Playback>> = Mutex::new(None);
+
+struct Remote {
+    ui: Weak<MainWindow>,
+    player: Player,
+}
+
+impl mpd::Remote for Remote {
+    fn playback(&self) -> mpd::Playback {
+        let mut playback = PLAYBACK.lock().unwrap().clone().unwrap_or_default();
+        playback.volume = (wavelet_config::settings().volume * 100.0).round() as u32;
+        playback
+    }
+
+    fn control(&self, control: mpd::Control) {
+        use mpd::Control;
+        match control {
+            Control::Play | Control::Pause(false) => self.player.resume(),
+            Control::Pause(true) => self.player.pause(true),
+            Control::Toggle => self.player.toggle(),
+            Control::Stop => self.player.stop(),
+            Control::Next => self.player.next(),
+            Control::Previous => self.player.previous(),
+            Control::Seek(seconds) => {
+                let length = self.playback().length;
+                if length > 0 {
+                    self.player.seek(seconds / length as f32);
+                }
+            }
+            Control::Volume(percent) => {
+                let volume = percent as f32 / 100.0;
+                wavelet_config::update(|settings| settings.volume = volume);
+                apply_sound_settings();
+                let _ = self.ui.upgrade_in_event_loop(move |window| {
+                    window.global::<NowPlaying>().set_volume(volume);
+                });
+            }
+        }
+    }
+}
+
+/// Starts or stops the remote control server to match the settings.
+pub fn apply_remote_settings(ui: &MainWindow) {
+    let settings = wavelet_config::settings();
+    let remote = PLAYER.get().filter(|_| settings.remote_enabled).map(|player| {
+        let remote: std::sync::Arc<dyn mpd::Remote> =
+            std::sync::Arc::new(Remote { ui: ui.as_weak(), player: player.clone() });
+        let password = settings.remote_password_required.then(|| settings.remote_password.clone());
+        (remote, password)
+    });
+    mpd::serve(&handle(), remote);
+}
+
+/// Hands the saved volume, limit and tone to the player. Call after changing them.
+pub fn apply_sound_settings() {
+    let settings = wavelet_config::settings();
+    equalizer::set(settings.bass, settings.treble);
+    if let Some(player) = PLAYER.get() {
+        player.set_volume(settings.volume * settings.max_volume);
+    }
 }
 
 // --- signing in -------------------------------------------------------------
+
+/// Signs in with the remembered account. The server may not be reachable yet
+/// (the network is still coming up), so it tries a few more times. Signing in
+/// by hand in the meantime ends this.
+async fn resume(signin: Signin, account: Account) {
+    for wait in [5, 10, 20, 40, 80, 0] {
+        let result = match &account {
+            Account::Navidrome { server, username, password } => navidrome::connect(server, username, password)
+                .await
+                .map(|(client, items)| (Source::Navidrome(client), items)),
+            Account::Jellyfin { server, access_token, user_id } => jellyfin::resume(server, access_token, user_id)
+                .await
+                .map(|(api, items)| (Source::Jellyfin(api), items)),
+        };
+        if !signin.is_current() {
+            return;
+        }
+        match result {
+            Ok((source, items)) => return signin.succeed(source, account, items).await,
+            Err(message) => signin.fail(message),
+        }
+        if wait == 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+        if !signin.is_current() {
+            return;
+        }
+    }
+}
 
 /// The outcome of one sign-in attempt, reported from a background task.
 pub struct Signin {
@@ -334,6 +462,7 @@ impl Signin {
     }
 
     pub fn fail(&self, message: String) {
+        warn!("sign-in failed: {message}");
         self.link.post(move |state| {
             state.set_busy(false);
             state.set_quick_code("".into());
@@ -354,10 +483,13 @@ impl Signin {
     }
 
     /// Signed in: shows the library, then fills in its covers.
-    pub async fn succeed(self, source: Source, items: Vec<Item>) {
+    async fn succeed(self, source: Source, account: Account, items: Vec<Item>) {
         if !self.is_current() {
             return;
         }
+
+        account.save();
+        info!("signed in to {}", source.name());
 
         // A different service replaces the one that was signed in.
         let previous = SOURCE.lock().unwrap().replace(source.clone());
@@ -397,7 +529,14 @@ impl Signin {
     /// Signs in to Navidrome and shows the library (or the error).
     pub async fn navidrome(self, server: String, username: String, password: String) {
         match navidrome::connect(&server, &username, &password).await {
-            Ok((client, items)) => self.succeed(Source::Navidrome(client), items).await,
+            Ok((client, items)) => {
+                let account = Account::Navidrome {
+                    server: server.trim().to_owned(),
+                    username: username.trim().to_owned(),
+                    password,
+                };
+                self.succeed(Source::Navidrome(client), account, items).await
+            }
             Err(message) => self.fail(message),
         }
     }
@@ -405,7 +544,10 @@ impl Signin {
     /// Signs in to Jellyfin with a password.
     pub async fn jellyfin(self, server: String, username: String, password: String) {
         match jellyfin::connect_password(&server, &username, &password).await {
-            Ok((api, items)) => self.succeed(Source::Jellyfin(api), items).await,
+            Ok((api, items)) => {
+                let account = api.account();
+                self.succeed(Source::Jellyfin(api), account, items).await
+            }
             Err(message) => self.fail(message),
         }
     }
@@ -424,7 +566,10 @@ impl Signin {
                 return;
             }
             match pending.poll().await {
-                Ok(Some((api, items))) => return self.succeed(Source::Jellyfin(api), items).await,
+                Ok(Some((api, items))) => {
+                    let account = api.account();
+                    return self.succeed(Source::Jellyfin(api), account, items).await;
+                }
                 Ok(None) => {}
                 Err(message) => return self.fail(message),
             }
@@ -455,8 +600,30 @@ fn start_player(ui: Weak<MainWindow>) -> Player {
     let shown_cover: std::sync::Arc<Mutex<Option<String>>> = Default::default();
 
     let on_change = move |snapshot: Snapshot| {
+        {
+            let mut playback = PLAYBACK.lock().unwrap();
+            let previous = playback.clone().unwrap_or_default();
+            let track = snapshot.track.as_ref();
+            let mut now = mpd::Playback {
+                title: track.map(|t| t.title.clone()).unwrap_or_default(),
+                artist: track.map(|t| t.artist.clone()).unwrap_or_default(),
+                length: track.map_or(0, |t| t.seconds),
+                position: snapshot.position.as_secs_f32(),
+                playing: snapshot.playing,
+                loaded: track.is_some(),
+                index: snapshot.index,
+                queue_length: snapshot.queue_length,
+                volume: 0,
+                version: previous.version,
+            };
+            if (&now.title, now.index, now.queue_length) != (&previous.title, previous.index, previous.queue_length) {
+                now.version += 1;
+            }
+            *playback = Some(now);
+        }
         let track = snapshot.track.clone();
         let playing = snapshot.playing;
+        let position = snapshot.position.as_secs_f32();
 
         let window = ui.clone();
         let _ = window.upgrade_in_event_loop(move |window| {
@@ -466,11 +633,27 @@ fn start_player(ui: Weak<MainWindow>) -> Player {
             now_playing.set_title(track.as_ref().map(|t| t.title.as_str()).unwrap_or("").into());
             now_playing.set_artist(track.as_ref().map(|t| t.artist.as_str()).unwrap_or("").into());
 
+            let live = track.as_ref().and_then(|t| t.live.as_ref());
+            now_playing.set_live(live.is_some());
+            now_playing.set_genre(live.map(|l| l.genre.as_str()).unwrap_or("").into());
+            now_playing.set_format(live.map(|l| l.format.as_str()).unwrap_or("").into());
+            now_playing.set_initials(live.map(|l| l.initials.as_str()).unwrap_or("").into());
+            now_playing.set_hue(live.map(|l| l.hue).unwrap_or(0));
+            now_playing.set_station_id(live.and(track.as_ref()).map(|t| t.id.as_str()).unwrap_or("").into());
+            let length = track.as_ref().map_or(0, |t| t.seconds);
+            let elapsed = (position as u32).min(if length > 0 { length } else { u32::MAX });
+            now_playing.set_progress(if length > 0 { (position / length as f32).min(1.0) } else { 0.0 });
+            now_playing.set_elapsed(model::clock(elapsed).into());
+            now_playing.set_remaining(match length {
+                0 => "".into(),
+                length => format!("-{}", model::clock(length - elapsed)).into(),
+            });
+            if track.is_none() {
+                now_playing.set_expanded(false);
+            }
+
             let state = window.global::<MusicState>();
             state.set_playing_track_id(track.as_ref().map(|t| t.id.as_str()).unwrap_or("").into());
-            if track.is_none() {
-                now_playing.set_artwork(Image::default());
-            }
         });
 
         // Artwork: fetch when the song's cover differs from the one shown.
@@ -479,13 +662,24 @@ fn start_player(ui: Weak<MainWindow>) -> Player {
         if *shown != cover_id {
             *shown = cover_id.clone();
 
+            // The old picture must not stay under a song or station without one.
+            let _ = ui.upgrade_in_event_loop(|window| {
+                window.global::<NowPlaying>().set_artwork(Image::default());
+            });
+
             let Some(cover_id) = cover_id else { return };
             let ui = ui.clone();
+            let current = shown_cover.clone();
+            let wanted = cover_id.clone();
             handle().spawn(source::load_cover_ids(
                 source(),
                 vec![Some(cover_id)],
                 NOW_PLAYING_COVER_SIZE,
                 move |_, cover| {
+                    // A slow download for something no longer playing.
+                    if current.lock().unwrap().as_ref() != Some(&wanted) {
+                        return;
+                    }
                     // Slint images are not Send: build the image on the UI thread.
                     let _ = ui.upgrade_in_event_loop(move |window| {
                         window.global::<NowPlaying>().set_artwork(to_image(cover));

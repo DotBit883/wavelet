@@ -1,4 +1,5 @@
 import { Theme, Motion } from "theme.slint";
+import { TextEntry } from "types.slint";
 
 /// Round page indicator. The visible dot is small, the touch area is larger.
 export component PageDot inherits Rectangle {
@@ -313,6 +314,7 @@ export component AppScreen inherits Rectangle {
 export component TextField inherits Rectangle {
     in property <string> placeholder;
     in property <bool> password: false;
+    in property <string> action-label: "Done";
     in-out property <string> text <=> input.text;
     callback accepted();
 
@@ -353,6 +355,14 @@ export component TextField inherits Rectangle {
         vertical-alignment: center;
         single-line: true;
         input-type: root.password ? InputType.password : InputType.text;
-        accepted => { root.accepted(); }
+        accepted => {
+            TextEntry.done();
+            root.accepted();
+        }
+        changed has-focus => {
+            if self.has-focus {
+                TextEntry.opened(self.absolute-position.y + self.height, root.action-label);
+            }
+        }
     }
 }

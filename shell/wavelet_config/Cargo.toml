@@ -1,0 +1,12 @@
+[package]
+name = "wavelet_config"
+version = "0.1.0"
+edition = "2024"
+description = "What Wavelet remembers between runs, as TOML files in the user's config folder."
+
+[dependencies]
+directories = "6.0.0"
+serde = { version = "1.0.229", features = ["derive"] }
+tempfile = "3.27.0"
+toml = "1.2.3"
+tracing = "0.1.44"

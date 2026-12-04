@@ -1,0 +1,101 @@
+import { Theme } from "@wavelet/theme.slint";
+import { Icons } from "@wavelet/icons.slint";
+import { NowPlaying } from "@wavelet/types.slint";
+import { LiveBadge, StationArt } from "@wavelet/mini_player.slint";
+import { Palette } from "@wavelet/chrome.slint";
+import { NowPlayingFrame, RoundButton } from "@wavelet/now_playing.slint";
+import { RadioState } from "state.slint";
+
+/// The full-screen player for a live station (Figma "Radio Browser – Now
+/// Playing"). Opens from the mini player; swipe down or tap the chevron to close.
+export component RadioNowPlaying inherits NowPlayingFrame {
+    property <string> station-id: NowPlaying.station-id;
+    changed station-id => { RadioState.playing-changed(); }
+    init => { RadioState.playing-changed(); }
+
+    StationArt {
+        x: 56px;
+        y: 112px;
+        width: 256px;
+        height: 256px;
+        border-radius: 28px;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Palette.shadow;
+        initials-size: 84px;
+    }
+
+    if NowPlaying.playing: LiveBadge {
+        x: 360px;
+        y: 64px;
+        large: true;
+    }
+
+    Text {
+        x: 360px;
+        y: 112px;
+        width: 400px;
+        height: 42px;
+        text: NowPlaying.title;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 34px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 360px;
+        y: 158px;
+        width: 400px;
+        height: 28px;
+        text: NowPlaying.artist;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 22px;
+        overflow: elide;
+    }
+
+    Text {
+        x: 360px;
+        y: 190px;
+        width: 400px;
+        height: 24px;
+        text: NowPlaying.format;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        overflow: elide;
+    }
+
+    RoundButton {
+        x: 394px;
+        y: 262px;
+        icon: RadioState.playing-favorite ? Icons.heart_fill : Icons.heart;
+        clicked => { root.activity(); RadioState.toggle-playing-favorite(); }
+    }
+
+    RoundButton {
+        x: 512px;
+        y: 250px;
+        width: 96px;
+        icon: NowPlaying.playing ? Icons.stop : Icons.play;
+        icon-size: 34px;
+        clicked => {
+            root.activity();
+            if (NowPlaying.playing) {
+                NowPlaying.stop();
+            } else {
+                NowPlaying.play-pause();
+            }
+        }
+    }
+
+    RoundButton {
+        x: 654px;
+        y: 262px;
+        icon: Icons.thumb_up;
+        tint: RadioState.playing-voted ? Palette.blue : Palette.text;
+        clicked => { root.activity(); RadioState.vote-playing(); }
+    }
+}

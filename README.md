@@ -1,4 +1,4 @@
-# ![wavelet](shell/wavelet_ui/assets/icons/logo.svg)
+# ![Wavelet](shell/wavelet_ui/assets/icons/logo.svg)
 
 # What is Wavelet?
 

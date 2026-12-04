@@ -1,5 +1,6 @@
 import { Theme } from "@wavelet/theme.slint";
 import { Palette } from "@wavelet/chrome.slint";
+import { TextEntry } from "@wavelet/types.slint";
 
 /// One row of the sign-in form card: a label on the left, the input on the right.
 export component FormRow inherits Rectangle {
@@ -7,7 +8,12 @@ export component FormRow inherits Rectangle {
     in property <string> placeholder;
     in property <bool> password: false;
     in property <bool> separator: true;
+    /// The keyboard's blue key while this row is focused.
+    in property <string> action-label: "Next";
     in-out property <string> text <=> input.text;
+    /// Height of the form's rows below this one, so the keyboard slides the
+    /// whole form into view and not just this row.
+    in property <length> rows-below: 0px;
     callback accepted();
 
     height: 60px;
@@ -61,6 +67,11 @@ export component FormRow inherits Rectangle {
         input-type: root.password ? InputType.password : InputType.text;
         vertical-alignment: center;
         accepted => { root.accepted(); }
+        changed has-focus => {
+            if self.has-focus {
+                TextEntry.opened(self.absolute-position.y + self.height + root.rows-below, root.action-label);
+            }
+        }
     }
 
     if root.separator: Rectangle {
