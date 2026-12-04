@@ -1,11 +1,11 @@
 //! Talking to the Navidrome server. No UI types in here.
 
 use opensubsonic::{
-    AlbumListType, Auth, Client, Error, StreamOptions, SubsonicErrorCode,
+    AlbumListType, Auth, Client, Error, Search3Options, StreamOptions, SubsonicErrorCode,
     api::lists::AlbumListOptions, data::AlbumId3, data::Child,
 };
 
-use crate::model::{Detail, Item, Kind, Track};
+use crate::model::{Detail, Hit, HitKind, Item, Kind, SEARCH_ALBUMS, SEARCH_ARTISTS, SEARCH_SONGS, Track};
 
 // Each cover is kept in memory as RGBA, so these limits (and the cover size the
 // library asks for) keep the library small enough for a modest device.
@@ -183,6 +183,7 @@ fn track_from(song: &Child) -> Track {
         cover_id: song.cover_art.clone(),
         seconds: song.duration.unwrap_or(0).max(0) as u32,
         suffix: song.suffix.clone(),
+        stream: None,
     }
 }
 
@@ -205,6 +206,49 @@ pub async fn fetch_audio(client: &Client, track: &Track) -> Result<Vec<u8>, Stri
 
     let bytes = client.stream(&track.id, &options).await.map_err(|error| describe(&error))?;
     Ok(bytes.to_vec())
+}
+
+/// Searches songs, albums and artists.
+pub async fn search(client: &Client, query: &str) -> Result<Vec<Hit>, String> {
+    let options = Search3Options::new()
+        .song_count(SEARCH_SONGS as i32)
+        .album_count(SEARCH_ALBUMS as i32)
+        .artist_count(SEARCH_ARTISTS as i32);
+    let found = client.search3(query, &options).await.map_err(|error| describe(&error))?;
+
+    let mut hits = Vec::new();
+
+    hits.extend(found.song.iter().map(|song| {
+        let track = track_from(song);
+        Hit {
+            id: track.id.clone(),
+            kind: HitKind::Song,
+            title: track.title.clone(),
+            subtitle: if track.artist.is_empty() { "Song".into() } else { format!("Song • {}", track.artist) },
+            cover_id: track.cover_id.clone(),
+            track: Some(track),
+        }
+    }));
+
+    hits.extend(found.album.iter().map(|album| Hit {
+        id: album.id.clone(),
+        kind: HitKind::Album,
+        title: album.name.clone(),
+        subtitle: album_subtitle(album),
+        cover_id: album.cover_art.clone(),
+        track: None,
+    }));
+
+    hits.extend(found.artist.iter().map(|artist| Hit {
+        id: artist.id.clone(),
+        kind: HitKind::Artist,
+        title: artist.name.clone(),
+        subtitle: "Artist".into(),
+        cover_id: artist.cover_art.clone(),
+        track: None,
+    }));
+
+    Ok(hits)
 }
 
 /// Cover art bytes (JPEG/PNG/...), or `None` if the server has none.
@@ -317,8 +361,16 @@ pub(crate) mod tests {
             )
         } else if target.starts_with("/rest/getCoverArt") {
             ("image/png", png.to_vec())
-        } else if target.starts_with("/rest/stream") {
+        } else if target.starts_with("/rest/stream") || target.starts_with("/live") {
             ("audio/wav", wav.to_vec())
+        } else if target.starts_with("/rest/search3") {
+            json(
+                r#""searchResult3":{
+                    "song":[{"id":"s1","isDir":false,"title":"Sharks","artist":"Imagine Dragons","coverArt":"c1","duration":191,"suffix":"flac"}],
+                    "album":[{"id":"a1","name":"Shallow Water","artist":"Nova Ridge","coverArt":"c2"}],
+                    "artist":[{"id":"r1","name":"Sharkey"}]
+                }"#,
+            )
         } else if target.starts_with("/rest/getAlbum?") || target.starts_with("/rest/getAlbum&") {
             json(
                 r#""album":{"id":"a1","name":"First","coverArt":"c1","song":[
@@ -414,7 +466,7 @@ pub(crate) mod tests {
             let (client, items) = connect(&server, "me", "secret").await.ok().unwrap();
             let sink = covers.clone();
             let ids = items.iter().map(|item| item.cover_id.clone()).collect();
-            crate::source::load_cover_ids(crate::source::Source::Navidrome(client), ids, 200, move |index, cover| {
+            crate::source::load_cover_ids(Some(crate::source::Source::Navidrome(client)), ids, 200, move |index, cover| {
                 sink.lock().unwrap().push((index, cover.width, cover.height, cover.rgba.len()));
             })
             .await;
@@ -483,11 +535,33 @@ pub(crate) mod tests {
                 cover_id: None,
                 seconds: 1,
                 suffix: Some("wav".into()),
+                stream: None,
             };
             fetch_audio(&client, &track).await.unwrap()
         });
 
         assert_eq!(&audio[..4], b"RIFF");
+    }
+
+    #[test]
+    fn searches_songs_albums_and_artists() {
+        let server = mock_server();
+        let hits = block_on(async {
+            let (client, _) = connect(&server, "me", "secret").await.ok().unwrap();
+            search(&client, "sha").await.unwrap()
+        });
+
+        let summary: Vec<_> = hits.iter().map(|h| (h.kind, h.title.as_str(), h.subtitle.as_str())).collect();
+        assert_eq!(
+            summary,
+            vec![
+                (HitKind::Song, "Sharks", "Song • Imagine Dragons"),
+                (HitKind::Album, "Shallow Water", "Album • Nova Ridge"),
+                (HitKind::Artist, "Sharkey", "Artist"),
+            ]
+        );
+        assert_eq!(hits[0].track.as_ref().unwrap().seconds, 191);
+        assert!(hits[1].track.is_none());
     }
 
     #[test]

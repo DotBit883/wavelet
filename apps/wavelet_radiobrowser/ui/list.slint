@@ -1,0 +1,230 @@
+import { Theme, Motion } from "@wavelet/theme.slint";
+import { Icons } from "@wavelet/icons.slint";
+import { MiniPlayer } from "@wavelet/mini_player.slint";
+import { BackButton, Palette } from "@wavelet/chrome.slint";
+import { ActionButton } from "@wavelet_music/detail.slint";
+import { MusicState } from "@wavelet_music/state.slint";
+import { RadioState, RadioStyle, StationCard } from "state.slint";
+import { Logo } from "parts.slint";
+
+component StationRow inherits Rectangle {
+    in property <StationCard> station;
+    in property <bool> last: false;
+    callback clicked();
+
+    property <bool> current: root.station.id == MusicState.playing-track-id;
+
+    height: 64px;
+    opacity: touch.pressed ? 0.6 : 1.0;
+    animate opacity { duration: Motion.press; easing: Motion.standard; }
+
+    Logo {
+        x: 4px;
+        y: 8px;
+        width: 48px;
+        height: 48px;
+        border-radius: 10px;
+        initials-size: 17px;
+        station: root.station;
+    }
+
+    Text {
+        x: 68px;
+        y: 6px;
+        width: 290px;
+        height: 26px;
+        text: root.station.name;
+        color: root.current ? Palette.blue : Palette.text;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 68px;
+        y: 34px;
+        width: 290px;
+        height: 22px;
+        text: root.station.meta;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 400;
+        overflow: elide;
+    }
+
+    // Playing: three bars. Otherwise the votes.
+    if root.current: Rectangle {
+        Rectangle { x: 404px; y: 31px; width: 4px; height: 10px; border-radius: 2px; background: Palette.blue; }
+        Rectangle { x: 412px; y: 23px; width: 4px; height: 18px; border-radius: 2px; background: Palette.blue; }
+        Rectangle { x: 420px; y: 28px; width: 4px; height: 13px; border-radius: 2px; background: Palette.blue; }
+    }
+
+    if !root.current: Text {
+        x: 360px;
+        y: 0px;
+        width: 76px;
+        height: root.height;
+        text: root.station.votes;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 400;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    if !root.last: Rectangle {
+        x: 68px;
+        y: root.height - 1px;
+        width: parent.width - self.x;
+        height: 1px;
+        background: Palette.bar-edge;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The stations of a genre, country, language, or the favourites.
+export component ListView inherits Rectangle {
+    background: Palette.background;
+
+    BackButton {
+        clicked => { RadioState.go-back(); }
+    }
+
+    // Artwork: the name on a colour
+    Rectangle {
+        x: 86px;
+        y: 16px;
+        width: 168px;
+        height: 168px;
+        border-radius: 18px;
+        background: RadioStyle.gradient(RadioState.list-hue);
+
+        Text {
+            x: 8px;
+            width: parent.width - 16px;
+            height: parent.height;
+            text: RadioState.list-title;
+            color: white;
+            font-family: Theme.font;
+            font-size: 44px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    Text {
+        x: 20px;
+        y: 196px;
+        width: 300px;
+        height: 32px;
+        text: RadioState.list-title;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 24px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 20px;
+        y: 230px;
+        width: 300px;
+        height: 24px;
+        text: RadioState.list-subtitle;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 400;
+        overflow: elide;
+    }
+
+    ActionButton {
+        x: 28px;
+        y: 288px;
+        primary: true;
+        text: "Play";
+        icon: Icons.play;
+        clicked => { RadioState.play-list(); }
+    }
+
+    // Sort order ("By Votes" / "By Name")
+    Rectangle {
+        x: 176px;
+        y: 288px;
+        width: 136px;
+        height: 56px;
+        border-radius: 28px;
+        background: Palette.bar;
+        opacity: sort-touch.pressed ? 0.7 : 1.0;
+
+        Text {
+            text: RadioState.sort-label;
+            color: Palette.text;
+            font-family: Theme.font;
+            font-size: 20px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        sort-touch := TouchArea {
+            clicked => { RadioState.cycle-sort(); }
+        }
+    }
+
+    Flickable {
+        x: 340px;
+        y: 16px;
+        width: 440px;
+        height: 344px;
+        content-width: self.width;
+        content-height: RadioState.list.length * 64px;
+
+        for station[i] in RadioState.list: StationRow {
+            x: 0px;
+            y: i * 64px;
+            width: 440px;
+            station: station;
+            last: i == RadioState.list.length - 1;
+            clicked => { RadioState.play-station(station.id); }
+        }
+    }
+
+    if RadioState.loading: Text {
+        x: 340px;
+        y: 150px;
+        width: 440px;
+        height: 30px;
+        text: "Loading…";
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 20px;
+        horizontal-alignment: center;
+    }
+
+    if !RadioState.loading && RadioState.list.length == 0: Text {
+        x: 340px;
+        y: 150px;
+        width: 440px;
+        height: 60px;
+        text: RadioState.error != "" ? RadioState.error : "No stations here yet.";
+        color: RadioState.error != "" ? Palette.error : Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    MiniPlayer {
+        x: 20px;
+        y: 372px;
+    }
+}

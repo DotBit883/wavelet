@@ -1,18 +1,20 @@
 import { Theme, Motion } from "theme.slint";
-import { AppEntry, Clock, HomeStyle, NowPlaying, ScreensaverStyle } from "types.slint";
+import { AppEntry, Clock, HomeStyle, KeyboardEvents, NowPlaying, ScreensaverStyle, SearchRow } from "types.slint";
 import { HomeScreen } from "home.slint";
 import { ScreensaverScreen } from "screensaver.slint";
 import { JellyfinScreen } from "@wavelet_jellyfin/jellyfin.slint";
 import { NavidromeScreen } from "@wavelet_navidrome/navidrome.slint";
 import { LibraryFilter, LibraryItem, LibraryKind, MusicState, MusicView, TrackRow } from "@wavelet_music/state.slint";
 import { RadioBrowserScreen } from "@wavelet_radiobrowser/radiobrowser.slint";
+import { BrowseTab, Category, RadioState, RadioView, StationCard } from "@wavelet_radiobrowser/state.slint";
 import { YoutubeMusicScreen } from "@wavelet_youtube_music/youtube_music.slint";
 import { SettingsScreen } from "@wavelet_settings/settings.slint";
 
-export { AppEntry, Clock, HomeStyle, NowPlaying, ScreensaverStyle }
+export { AppEntry, Clock, HomeStyle, KeyboardEvents, NowPlaying, ScreensaverStyle, SearchRow }
 
 // Per-app globals, structs and enums that the app crates use from Rust.
 export { LibraryFilter, LibraryItem, LibraryKind, MusicState, MusicView, TrackRow }
+export { BrowseTab, Category, RadioState, RadioView, StationCard }
 export enum Screen { screensaver, home, app }
 
 export component MainWindow inherits Window {

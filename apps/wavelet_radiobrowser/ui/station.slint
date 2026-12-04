@@ -1,0 +1,162 @@
+import { Theme, Motion } from "@wavelet/theme.slint";
+import { Icons } from "@wavelet/icons.slint";
+import { MiniPlayer } from "@wavelet/mini_player.slint";
+import { BackButton, Palette } from "@wavelet/chrome.slint";
+import { ActionButton } from "@wavelet_music/detail.slint";
+import { RadioState } from "state.slint";
+import { Logo } from "parts.slint";
+
+component DetailRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> separator: true;
+
+    height: 60px;
+
+    Text {
+        x: 24px;
+        width: 140px;
+        height: parent.height;
+        text: root.label;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 164px;
+        width: parent.width - 164px - 24px;
+        height: parent.height;
+        text: root.value;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 400;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.separator: Rectangle {
+        x: 24px;
+        y: 59px;
+        width: parent.width - 48px;
+        height: 1px;
+        background: Palette.separator;
+    }
+}
+
+/// One station: logo, Play and Favorite, its details and its genres.
+export component StationView inherits Rectangle {
+    background: Palette.background;
+
+    BackButton {
+        clicked => { RadioState.go-back(); }
+    }
+
+    Logo {
+        x: 86px;
+        y: 16px;
+        width: 168px;
+        height: 168px;
+        border-radius: 18px;
+        station: RadioState.station;
+    }
+
+    Text {
+        x: 20px;
+        y: 196px;
+        width: 300px;
+        height: 32px;
+        text: RadioState.station.name;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 24px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 20px;
+        y: 230px;
+        width: 300px;
+        height: 24px;
+        text: RadioState.station-country;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 400;
+        overflow: elide;
+    }
+
+    ActionButton {
+        x: 28px;
+        y: 288px;
+        primary: true;
+        text: "Play";
+        icon: Icons.play;
+        clicked => { RadioState.play-station(RadioState.station.id); }
+    }
+
+    ActionButton {
+        x: 176px;
+        y: 288px;
+        text: RadioState.station-favorite ? "Saved" : "Favorite";
+        icon: RadioState.station-favorite ? Icons.heart_fill : Icons.heart;
+        clicked => { RadioState.toggle-favorite(); }
+    }
+
+    // Details
+    Rectangle {
+        x: 340px;
+        y: 16px;
+        width: 440px;
+        height: 240px;
+        border-radius: 24px;
+        background: Palette.field;
+
+        DetailRow { y: 0px;   width: parent.width; label: "Country";  value: RadioState.station-country; }
+        DetailRow { y: 60px;  width: parent.width; label: "Language"; value: RadioState.station-language; }
+        DetailRow { y: 120px; width: parent.width; label: "Format";   value: RadioState.station-format; }
+        DetailRow { y: 180px; width: parent.width; label: "Votes";    value: RadioState.station-votes; separator: false; }
+    }
+
+    // Genres: tap one to see its stations.
+    HorizontalLayout {
+        x: 340px;
+        y: 276px;
+        width: 440px;
+        height: 48px;
+        spacing: 8px;
+        alignment: start;
+
+        for tag[i] in RadioState.station-tags: Rectangle {
+            visible: i < 3;
+            width: i < 3 ? tag-text.preferred-width + 40px : 0px;
+            height: 48px;
+            border-radius: 24px;
+            background: Palette.bar;
+            opacity: tag-touch.pressed ? 0.6 : 1.0;
+
+            tag-text := Text {
+                text: tag;
+                color: Palette.text;
+                font-family: Theme.font;
+                font-size: 19px;
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            tag-touch := TouchArea {
+                clicked => { RadioState.open-tag(tag); }
+            }
+        }
+    }
+
+    MiniPlayer {
+        x: 20px;
+        y: 372px;
+    }
+}

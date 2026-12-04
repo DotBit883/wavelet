@@ -28,6 +28,9 @@ pub struct Track {
     pub seconds: u32,
     /// File extension on the server ("flac", "mp3", ...), if it said.
     pub suffix: Option<String>,
+    /// A live stream (internet radio). Streamed as it arrives instead of being
+    /// downloaded first, and `cover_id` may then be a picture URL.
+    pub stream: Option<String>,
 }
 
 /// What an album, playlist or artist screen shows.
@@ -39,6 +42,31 @@ pub struct Detail {
     /// Artists: their albums.
     pub albums: Vec<Item>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HitKind {
+    Song,
+    Album,
+    Artist,
+}
+
+/// One search result.
+#[derive(Clone, Debug)]
+pub struct Hit {
+    pub id: String,
+    pub kind: HitKind,
+    pub title: String,
+    /// "Song • Imagine Dragons", "Album • Nova Ridge", "Artist".
+    pub subtitle: String,
+    pub cover_id: Option<String>,
+    /// Songs carry what is needed to play them.
+    pub track: Option<Track>,
+}
+
+/// How many of each kind a search asks for.
+pub const SEARCH_SONGS: u32 = 6;
+pub const SEARCH_ALBUMS: u32 = 4;
+pub const SEARCH_ARTISTS: u32 = 3;
 
 /// A decoded cover, ready to be turned into a Slint image on the UI thread.
 #[derive(Clone)]

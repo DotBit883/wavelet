@@ -1,8 +1,10 @@
+import { SearchRow } from "@wavelet/types.slint";
+
 // The contract between the Navidrome screens and the Navidrome logic
 // (apps/wavelet_navidrome/src). The UI reads properties and calls callbacks;
 // Rust handles the callbacks and writes the properties.
 
-export enum MusicView { login, library, detail }
+export enum MusicView { login, library, detail, search }
 
 export enum LibraryKind { album, artist, playlist }
 
@@ -57,7 +59,13 @@ export global MusicState {
     in property <string> quick-server;
     callback sign-out();
     callback filter-changed(LibraryFilter);
+    /// The search button: open the search screen.
     callback search();
+    callback search-edited(string);               // the query changed
+    callback search-chosen(string);               // a result's id
+    callback search-cancel();
+    in property <[SearchRow]> search-results;
+    in property <bool> search-busy;
     callback open(LibraryKind, string);          // kind, id
 
     // The album, playlist or artist screen (view == detail).

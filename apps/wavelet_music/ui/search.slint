@@ -1,0 +1,13 @@
+import { SearchScreen } from "@wavelet/search.slint";
+import { MusicState } from "state.slint";
+
+/// Search over the signed-in service (Navidrome or Jellyfin).
+export component MusicSearch inherits SearchScreen {
+    results: MusicState.search-results;
+    busy: MusicState.search-busy;
+    placeholder: "Search songs, albums, artists";
+
+    edited(query) => { MusicState.search-edited(query); }
+    chosen(id) => { MusicState.search-chosen(id); }
+    cancel => { MusicState.search-cancel(); }
+}

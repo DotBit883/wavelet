@@ -15,7 +15,7 @@ use jellyfin_client::{
 use reqwest::StatusCode;
 use serde::Deserialize;
 
-use crate::model::{Detail, Item, Kind, Track};
+use crate::model::{Detail, Hit, HitKind, Item, Kind, SEARCH_ALBUMS, SEARCH_ARTISTS, SEARCH_SONGS, Track};
 use crate::navidrome::normalize_address;
 
 const ALBUM_LIMIT: u32 = 100;
@@ -232,6 +232,62 @@ pub async fn library(api: &Api) -> Result<Vec<Item>, String> {
     Ok(items)
 }
 
+/// Searches songs, albums and artists.
+pub async fn search(api: &Api, query: &str) -> Result<Vec<Hit>, String> {
+    let found = api
+        .get_page(
+            "/Items",
+            vec![
+                ("SearchTerm", query.to_owned()),
+                ("IncludeItemTypes", "Audio,MusicAlbum,MusicArtist".to_owned()),
+                ("Recursive", "true".to_owned()),
+                ("Limit", (SEARCH_SONGS + SEARCH_ALBUMS + SEARCH_ARTISTS + 12).to_string()),
+            ],
+        )
+        .await?;
+
+    let of = |kind: &str, limit: u32| -> Vec<&Dto> {
+        found.iter().filter(|item| item.kind.as_deref() == Some(kind)).take(limit as usize).collect()
+    };
+
+    let mut hits = Vec::new();
+
+    hits.extend(of("Audio", SEARCH_SONGS).into_iter().map(|song| {
+        let track = song.to_track();
+        Hit {
+            id: track.id.clone(),
+            kind: HitKind::Song,
+            title: track.title.clone(),
+            subtitle: if track.artist.is_empty() { "Song".into() } else { format!("Song • {}", track.artist) },
+            cover_id: track.cover_id.clone(),
+            track: Some(track),
+        }
+    }));
+
+    hits.extend(of("MusicAlbum", SEARCH_ALBUMS).into_iter().map(|album| Hit {
+        id: album.id.clone(),
+        kind: HitKind::Album,
+        title: album.name.clone(),
+        subtitle: match album.album_artist.as_deref() {
+            Some(artist) if !artist.is_empty() => format!("Album • {artist}"),
+            _ => "Album".into(),
+        },
+        cover_id: album.own_cover(),
+        track: None,
+    }));
+
+    hits.extend(of("MusicArtist", SEARCH_ARTISTS).into_iter().map(|artist| Hit {
+        id: artist.id.clone(),
+        kind: HitKind::Artist,
+        title: artist.name.clone(),
+        subtitle: "Artist".into(),
+        cover_id: artist.own_cover(),
+        track: None,
+    }));
+
+    Ok(hits)
+}
+
 /// Loads the songs of an album or playlist, or the albums of an artist.
 pub async fn load_detail(
     api: &Api,
@@ -371,6 +427,9 @@ struct Dto {
     album_primary_image_tag: Option<String>,
     run_time_ticks: Option<i64>,
     container: Option<String>,
+    /// "Audio", "MusicAlbum", "MusicArtist", ...
+    #[serde(rename = "Type")]
+    kind: Option<String>,
 }
 
 impl Dto {
@@ -400,6 +459,7 @@ impl Dto {
             cover_id,
             seconds: (self.run_time_ticks.unwrap_or(0).max(0) / TICKS_PER_SECOND) as u32,
             suffix: self.container.clone(),
+            stream: None,
         }
     }
 }
@@ -516,6 +576,14 @@ mod tests {
                 json(r#"{"Items":[{"Id":"r1","Name":"Alpha","ImageTags":{"Primary":"t"}},{"Id":"r2","Name":"Beta"}]}"#)
             } else if target.starts_with("/Playlists/p1/Items") {
                 json(r#"{"Items":[{"Id":"s1","Name":"One","Artists":["Someone"],"RunTimeTicks":600000000,"Container":"flac"}]}"#)
+            } else if target.contains("SearchTerm=sha") {
+                json(
+                    r#"{"Items":[
+                        {"Id":"a1","Name":"Shallow Water","Type":"MusicAlbum","AlbumArtist":"Nova Ridge","ImageTags":{"Primary":"t"}},
+                        {"Id":"s1","Name":"Sharks","Type":"Audio","Artists":["Imagine Dragons"],"RunTimeTicks":1910000000,"Container":"mp3"},
+                        {"Id":"r1","Name":"Sharkey","Type":"MusicArtist"}
+                    ]}"#,
+                )
             } else if target.contains("IncludeItemTypes=Playlist") {
                 json(r#"{"Items":[{"Id":"p1","Name":"Road trip","ImageTags":{"Primary":"t"}}]}"#)
             } else if target.contains("AlbumArtistIds=r1") {
@@ -580,6 +648,25 @@ mod tests {
                 (Kind::Album, "No Artist", "Album", false),
                 (Kind::Artist, "Alpha", "Artist", true),
                 (Kind::Artist, "Beta", "Artist", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn searches_and_orders_songs_albums_artists() {
+        let server = mock_server();
+        let hits = block_on(async {
+            let (api, _) = connect_password(&server, "me", "secret").await.ok().unwrap();
+            search(&api, "sha").await.unwrap()
+        });
+
+        let summary: Vec<_> = hits.iter().map(|h| (h.kind, h.title.as_str(), h.subtitle.as_str())).collect();
+        assert_eq!(
+            summary,
+            vec![
+                (HitKind::Song, "Sharks", "Song • Imagine Dragons"),
+                (HitKind::Album, "Shallow Water", "Album • Nova Ridge"),
+                (HitKind::Artist, "Sharkey", "Artist"),
             ]
         );
     }
@@ -659,6 +746,7 @@ mod tests {
                 cover_id: None,
                 seconds: 1,
                 suffix: Some("wav".into()),
+                stream: None,
             };
             let audio = fetch_audio(&api, &track).await.unwrap();
             assert_eq!(&audio[..4], b"RIFF");

@@ -1,0 +1,201 @@
+import { Theme, Motion } from "@wavelet/theme.slint";
+import { Icons } from "@wavelet/icons.slint";
+import { MiniPlayer } from "@wavelet/mini_player.slint";
+import { BackButton, Palette, Surface } from "@wavelet/chrome.slint";
+import { BrowseTab, Category, RadioState, RadioStyle } from "state.slint";
+import { Segment, StationTile } from "parts.slint";
+
+/// A genre, country or language: a coloured dot, its name and how many stations.
+component CategoryTile inherits Rectangle {
+    in property <Category> category;
+    callback clicked();
+
+    width: 176px;
+    height: 116px;
+    border-radius: 20px;
+    background: Palette.field;
+    opacity: touch.pressed ? 0.7 : 1.0;
+    animate opacity { duration: Motion.press; easing: Motion.standard; }
+
+    Rectangle {
+        x: 16px;
+        y: 16px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: RadioStyle.gradient(root.category.hue);
+    }
+
+    Text {
+        x: 16px;
+        y: 50px;
+        width: parent.width - 32px;
+        height: 28px;
+        text: root.category.name;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 22px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 16px;
+        y: 82px;
+        width: parent.width - 32px;
+        height: 22px;
+        text: root.category.count;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 400;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component BrowseView inherits Rectangle {
+    callback back();
+
+    background: Palette.background;
+    init => { RadioState.screen-opened(); }
+
+    property <int> tab-index: RadioState.tab == BrowseTab.popular ? 0
+        : (RadioState.tab == BrowseTab.genres ? 1 : (RadioState.tab == BrowseTab.countries ? 2 : 3));
+
+    BackButton {
+        clicked => { root.back(); }
+    }
+
+    // Popular / Genres / Countries / Languages
+    Rectangle {
+        x: 160px;
+        y: 16px;
+        width: 480px;
+        height: 56px;
+        border-radius: 28px;
+        background: Palette.bar;
+
+        Rectangle {
+            x: 4px + root.tab-index * 118px;
+            y: 4px;
+            width: 118px;
+            height: 48px;
+            border-radius: 24px;
+            background: Palette.selected;
+            drop-shadow-blur: 6px;
+            drop-shadow-offset-y: 1px;
+            drop-shadow-color: Palette.shadow;
+            animate x { duration: Motion.quick; easing: Motion.standard; }
+        }
+
+        Segment { x: 4px;   y: 4px; width: 118px; height: 48px; text: "Popular";   selected: RadioState.tab == BrowseTab.popular;   clicked => { RadioState.select-tab(BrowseTab.popular); } }
+        Segment { x: 122px; y: 4px; width: 118px; height: 48px; text: "Genres";    selected: RadioState.tab == BrowseTab.genres;    clicked => { RadioState.select-tab(BrowseTab.genres); } }
+        Segment { x: 240px; y: 4px; width: 118px; height: 48px; text: "Countries"; selected: RadioState.tab == BrowseTab.countries; clicked => { RadioState.select-tab(BrowseTab.countries); } }
+        Segment { x: 358px; y: 4px; width: 118px; height: 48px; text: "Languages"; selected: RadioState.tab == BrowseTab.languages; clicked => { RadioState.select-tab(BrowseTab.languages); } }
+    }
+
+    // Search and favourites
+    Surface {
+        x: 656px;
+        y: 16px;
+        width: 124px;
+        height: 56px;
+        border-radius: 28px;
+
+        Image {
+            x: 18px;
+            y: 14px;
+            width: 28px;
+            height: 28px;
+            source: Icons.search;
+            colorize: Palette.text;
+        }
+        TouchArea {
+            x: 0px;
+            width: 62px;
+            clicked => { RadioState.search(); }
+        }
+
+        Image {
+            x: 78px;
+            y: 14px;
+            width: 28px;
+            height: 28px;
+            source: Icons.heart;
+            colorize: Palette.text;
+        }
+        TouchArea {
+            x: 62px;
+            width: 62px;
+            clicked => { RadioState.open-favorites(); }
+        }
+    }
+
+    // Popular: a shelf of stations; drag sideways.
+    if RadioState.tab == BrowseTab.popular: Flickable {
+        x: 0px;
+        y: 104px;
+        width: parent.width;
+        height: 250px;
+        content-width: max(self.width, 20px + RadioState.popular.length * 190px + 10px);
+        content-height: self.height;
+
+        for station[i] in RadioState.popular: StationTile {
+            x: 20px + i * 190px;
+            y: 0px;
+            station: station;
+            clicked => { RadioState.open-station(station.id); }
+        }
+    }
+
+    // Genres, countries, languages: a grid of four columns; drag up and down.
+    if RadioState.tab != BrowseTab.popular: Flickable {
+        x: 0px;
+        y: 96px;
+        width: parent.width;
+        height: 266px;
+        content-width: self.width;
+        content-height: 8px + ceil(RadioState.categories.length / 4) * 128px + 12px;
+
+        for category[i] in RadioState.categories: CategoryTile {
+            x: 20px + mod(i, 4) * 190px;
+            y: 8px + floor(i / 4) * 128px;
+            category: category;
+            clicked => { RadioState.open-category(category.id); }
+        }
+    }
+
+    if RadioState.loading: Text {
+        x: 0px;
+        y: 200px;
+        width: parent.width;
+        height: 30px;
+        text: "Loading…";
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 20px;
+        horizontal-alignment: center;
+    }
+
+    if !RadioState.loading && RadioState.error != "": Text {
+        x: 60px;
+        y: 190px;
+        width: 680px;
+        height: 60px;
+        text: RadioState.error;
+        color: Palette.error;
+        font-family: Theme.font;
+        font-size: 18px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    MiniPlayer {
+        x: 20px;
+        y: 372px;
+    }
+}

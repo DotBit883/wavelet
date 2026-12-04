@@ -1,6 +1,7 @@
 import { MusicState, MusicView } from "@wavelet_music/state.slint";
 import { LibraryView } from "@wavelet_music/library.slint";
 import { DetailView } from "@wavelet_music/detail.slint";
+import { MusicSearch } from "@wavelet_music/search.slint";
 import { LoginView } from "login.slint";
 
 export component NavidromeScreen inherits Rectangle {
@@ -17,4 +18,5 @@ export component NavidromeScreen inherits Rectangle {
         back => { root.back(); }
     }
     if root.mine && MusicState.view == MusicView.detail: DetailView { }
+    if root.mine && MusicState.view == MusicView.search: MusicSearch { }
 }

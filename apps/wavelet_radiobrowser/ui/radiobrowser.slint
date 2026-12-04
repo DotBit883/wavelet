@@ -1,111 +1,19 @@
-import { Theme } from "@wavelet/theme.slint";
-import { AppFrame, Palette } from "@wavelet/chrome.slint";
+import { RadioView, RadioState } from "state.slint";
+import { BrowseView } from "browse.slint";
+import { ListView } from "list.slint";
+import { StationView } from "station.slint";
+import { RadioSearch } from "search.slint";
 
-export struct Station {
-    name: string,
-    logo: image,
-}
+// Re-exported so the shell can reach them from Rust.
+export { RadioView, BrowseTab, StationCard, Category, RadioState } from "state.slint";
 
-component StationCard inherits Rectangle {
-    in property <string> name;
-    in property <image> logo;
-    callback clicked();
+export component RadioBrowserScreen inherits Rectangle {
+    callback back();
 
-    width: 176px;
-    height: 216px;
-
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: 176px;
-        height: 176px;
-        border-radius: 16px;
-        clip: true;
-        background: @linear-gradient(180deg, #FFAE33 0%, #E8590C 100%);
-
-        Image {
-            source: root.logo;
-            x: 44px;
-            y: 44px;
-            width: 88px;
-            height: 88px;
-            image-fit: contain;
-        }
-
-        Rectangle {
-            background: touch.pressed ? #00000033 : (touch.has-hover ? #00000014 : transparent);
-        }
+    if RadioState.view == RadioView.browse: BrowseView {
+        back => { root.back(); }
     }
-
-    Text {
-        x: 0px;
-        y: 186px;
-        width: parent.width;
-        height: 28px;
-        text: root.name;
-        color: Palette.text;
-        font-family: Theme.font;
-        font-size: 20px;
-        font-weight: 600;
-        overflow: elide;
-    }
-
-    touch := TouchArea {
-        clicked => { root.clicked(); }
-    }
-}
-
-/// Placeholder shown while there are no stations to display.
-component SkeletonCard inherits Rectangle {
-    width: 176px;
-    height: 216px;
-
-    Rectangle {
-        width: 176px;
-        height: 176px;
-        y: 0px;
-        border-radius: 16px;
-        background: Palette.bar;
-    }
-
-    Rectangle {
-        x: 0px;
-        y: 192px;
-        width: 120px;
-        height: 14px;
-        border-radius: 7px;
-        background: Palette.bar;
-    }
-}
-
-export component RadioBrowserScreen inherits AppFrame {
-    title: "RadioBrowser";
-
-    in property <[Station]> stations;
-    callback play(int);
-
-    // Same shelf geometry as the Navidrome library; drag sideways to scroll.
-    Flickable {
-        x: 0px;
-        y: 104px;
-        width: parent.width;
-        height: 250px;
-        content-width: max(self.width, 20px + max(4, root.stations.length) * 190px + 10px);
-        content-height: self.height;
-
-        if root.stations.length == 0: Rectangle {
-            for i in 4: SkeletonCard {
-                x: 20px + i * 190px;
-                y: 0px;
-            }
-        }
-
-        for station[i] in root.stations: StationCard {
-            x: 20px + i * 190px;
-            y: 0px;
-            name: station.name;
-            logo: station.logo;
-            clicked => { root.play(i); }
-        }
-    }
+    if RadioState.view == RadioView.list: ListView { }
+    if RadioState.view == RadioView.station: StationView { }
+    if RadioState.view == RadioView.search: RadioSearch { }
 }

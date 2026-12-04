@@ -1,0 +1,156 @@
+import { Theme, Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Palette } from "chrome.slint";
+import { KeyboardEvents } from "types.slint";
+
+component Key inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> special: false;
+    in property <length> font-size: 26px;
+    callback clicked();
+
+    height: 52px;
+    border-radius: 10px;
+    background: touch.pressed ? (root.special ? Palette.key : Palette.key-special) : (root.special ? Palette.key-special : Palette.key);
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 0px;
+    drop-shadow-color: #00000040;
+
+    if root.text != "": Text {
+        text: root.text;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: root.font-size;
+        font-weight: root.special ? 500 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if root.text == "": Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 26px;
+        height: 26px;
+        source: root.icon;
+        colorize: Palette.text;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The touch keyboard (Figma: 800x248). Letters, a numbers page, shift.
+export component Keyboard inherits Rectangle {
+    in property <string> action-label: "Search";
+
+    width: 800px;
+    height: 248px;
+    background: Palette.keyboard;
+
+    property <bool> shift: false;
+    property <bool> numbers: false;
+
+    property <[string]> letters-1: ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"];
+    property <[string]> letters-2: ["a", "s", "d", "f", "g", "h", "j", "k", "l"];
+    property <[string]> letters-3: ["z", "x", "c", "v", "b", "n", "m"];
+    property <[string]> numbers-1: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+    property <[string]> numbers-2: ["-", "/", ":", ";", "(", ")", "&", "@", "\""];
+    property <[string]> numbers-3: [".", ",", "?", "!", "'", "_", "#"];
+
+    function type(key: string) {
+        KeyboardEvents.press(root.shift && !root.numbers ? key.to-uppercase() : key);
+        // One capital at a time, like iOS.
+        root.shift = false;
+    }
+
+    for key[i] in root.numbers ? root.numbers-1 : root.letters-1: Key {
+        x: 9px + i * 79px;
+        y: 8px;
+        width: 71px;
+        text: root.shift && !root.numbers ? key.to-uppercase() : key;
+        clicked => { root.type(key); }
+    }
+
+    for key[i] in root.numbers ? root.numbers-2 : root.letters-2: Key {
+        x: 48px + i * 79px;
+        y: 68px;
+        width: 71px;
+        text: root.shift && !root.numbers ? key.to-uppercase() : key;
+        clicked => { root.type(key); }
+    }
+
+    for key[i] in root.numbers ? root.numbers-3 : root.letters-3: Key {
+        x: 128px + i * 79px;
+        y: 128px;
+        width: 71px;
+        text: root.shift && !root.numbers ? key.to-uppercase() : key;
+        clicked => { root.type(key); }
+    }
+
+    Key {
+        x: 9px;
+        y: 128px;
+        width: 110px;
+        special: true;
+        icon: Icons.shift;
+        // Shift is highlighted while it is on.
+        opacity: root.numbers ? 0.4 : 1.0;
+        clicked => { if (!root.numbers) { root.shift = !root.shift; } }
+    }
+
+    Key {
+        x: 681px;
+        y: 128px;
+        width: 110px;
+        special: true;
+        icon: Icons.backspace;
+        clicked => { KeyboardEvents.press("\u{8}"); }
+    }
+
+    Key {
+        x: 9px;
+        y: 188px;
+        width: 110px;
+        special: true;
+        font-size: 22px;
+        text: root.numbers ? "ABC" : "123";
+        clicked => {
+            root.numbers = !root.numbers;
+            root.shift = false;
+        }
+    }
+
+    Key {
+        x: 127px;
+        y: 188px;
+        width: 520px;
+        text: "space";
+        font-size: 20px;
+        clicked => { KeyboardEvents.press(" "); }
+    }
+
+    Rectangle {
+        x: 655px;
+        y: 188px;
+        width: 136px;
+        height: 52px;
+        border-radius: 10px;
+        background: action-touch.pressed ? Palette.blue.darker(0.2) : Palette.blue;
+
+        Text {
+            text: root.action-label;
+            color: white;
+            font-family: Theme.font;
+            font-size: 20px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        action-touch := TouchArea {
+            clicked => { KeyboardEvents.action(); }
+        }
+    }
+}

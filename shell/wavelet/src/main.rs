@@ -4,7 +4,8 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use slint::{ComponentHandle, Timer, TimerMode};
 use wavelet_core::app::App;
-use wavelet_ui::MainWindow;
+use slint::platform::{Key, WindowEvent};
+use wavelet_ui::{KeyboardEvents, MainWindow};
 
 use shell::Shell;
 
@@ -50,6 +51,30 @@ fn main() -> Result<(), slint::PlatformError> {
     bind!(on_open_app, |s, index| s.open_app(index as usize));
     bind!(on_back, |s| s.back());
 
+    // The on-screen keyboard types into whatever text field has focus, by
+    // sending it the same key events a physical keyboard would.
+    {
+        let keyboard = ui.global::<KeyboardEvents>();
+
+        keyboard.on_press({
+            let ui_weak = ui.as_weak();
+            move |text| {
+                if let Some(ui) = ui_weak.upgrade() {
+                    send_key(&ui, text.as_str().into());
+                }
+            }
+        });
+
+        keyboard.on_action({
+            let ui_weak = ui.as_weak();
+            move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    send_key(&ui, Key::Return.into());
+                }
+            }
+        });
+    }
+
     // Once per second: refresh the clock and check for idleness.
     let timer = Timer::default();
     {
@@ -70,4 +95,11 @@ fn main() -> Result<(), slint::PlatformError> {
     shell.borrow().sync(&ui);
 
     ui.run()
+}
+
+/// Delivers one key press (and release) to the focused item, as a keyboard would.
+fn send_key(ui: &MainWindow, text: slint::SharedString) {
+    let window = ui.window();
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
 }

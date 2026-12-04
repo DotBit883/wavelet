@@ -1,0 +1,106 @@
+import { Theme, Motion } from "@wavelet/theme.slint";
+import { Palette } from "@wavelet/chrome.slint";
+import { RadioStyle, StationCard } from "state.slint";
+
+/// A station's logo: its picture when it has one, otherwise its initials on
+/// a colour picked from the station.
+export component Logo inherits Rectangle {
+    in property <StationCard> station;
+    in property <length> initials-size: 56px;
+
+    background: RadioStyle.gradient(root.station.hue);
+    clip: true;
+
+    if !root.station.has-logo: Text {
+        text: root.station.initials;
+        color: white;
+        font-family: Theme.font;
+        font-size: root.initials-size;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if root.station.has-logo: Rectangle {
+        background: white.with-alpha(0.92);
+
+        Image {
+            x: root.width * 0.15;
+            y: root.height * 0.15;
+            width: root.width * 0.7;
+            height: root.height * 0.7;
+            source: root.station.logo;
+            image-fit: contain;
+        }
+    }
+}
+
+export component Segment inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    Text {
+        text: root.text;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: root.selected ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A station on a shelf: logo, name and "Genre • Country".
+export component StationTile inherits Rectangle {
+    in property <StationCard> station;
+    callback clicked();
+
+    width: 176px;
+    height: 238px;
+    opacity: touch.pressed ? 0.75 : 1.0;
+    animate opacity { duration: Motion.press; easing: Motion.standard; }
+
+    Logo {
+        x: 0px;
+        y: 0px;
+        width: 176px;
+        height: 176px;
+        border-radius: 16px;
+        station: root.station;
+    }
+
+    Text {
+        x: 0px;
+        y: 188px;
+        width: parent.width;
+        height: 26px;
+        text: root.station.name;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 0px;
+        y: 216px;
+        width: parent.width;
+        height: 22px;
+        text: root.station.subtitle;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 400;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}

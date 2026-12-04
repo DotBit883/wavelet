@@ -62,3 +62,26 @@ export global NowPlaying {
     callback play-pause();
     callback next();
 }
+
+/// One row of a search result list (music or radio).
+export struct SearchRow {
+    id: string,
+    title: string,
+    /// "Song • Imagine Dragons"
+    subtitle: string,
+    art: image,
+    has-art: bool,
+    /// Colour of the placeholder tile (0..7).
+    hue: int,
+    /// Letters on the placeholder tile when `has-art` is false (may be empty).
+    initials: string,
+}
+
+/// The on-screen keyboard's key presses. The shell turns them into real key
+/// events for whatever text field has focus.
+export global KeyboardEvents {
+    /// A character, or "\u{8}" for delete.
+    callback press(string);
+    /// The blue key at the bottom right (Search, Done...).
+    callback action();
+}

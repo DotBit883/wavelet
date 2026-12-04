@@ -5,7 +5,7 @@ import { BackButton, Palette } from "@wavelet/chrome.slint";
 import { LibraryItem, LibraryKind, MusicState, TrackRow } from "@wavelet_music/state.slint";
 
 /// Play / Shuffle pill (Figma: 136x56).
-component ActionButton inherits Rectangle {
+export component ActionButton inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <bool> primary: false;

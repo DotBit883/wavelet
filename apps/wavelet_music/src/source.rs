@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tokio::sync::Semaphore;
 
-use crate::model::{Cover, Detail, Kind, Track};
+use crate::model::{Cover, Detail, Hit, Kind, Track};
 use crate::{jellyfin, navidrome};
 
 /// How many covers to download at once.
@@ -42,6 +42,14 @@ impl Source {
         }
     }
 
+    /// Songs, albums and artists matching `query`.
+    pub async fn search(&self, query: &str) -> Result<Vec<Hit>, String> {
+        match self {
+            Source::Navidrome(client) => navidrome::search(client, query).await,
+            Source::Jellyfin(api) => jellyfin::search(api, query).await,
+        }
+    }
+
     /// A whole song, ready to decode.
     pub async fn audio(&self, track: &Track) -> Result<Vec<u8>, String> {
         match self {
@@ -50,11 +58,26 @@ impl Source {
         }
     }
 
-    async fn cover_bytes(&self, id: &str, size: i32) -> Option<Vec<u8>> {
-        match self {
-            Source::Navidrome(client) => navidrome::cover(client, id, size).await,
-            Source::Jellyfin(api) => jellyfin::cover(api, id, size).await,
+}
+
+/// A picture's bytes: fetched from `id` itself when that is a web address
+/// (radio logos), otherwise from the signed-in service.
+async fn cover_bytes(source: &Option<Source>, id: &str, size: i32) -> Option<Vec<u8>> {
+    if id.starts_with("http://") || id.starts_with("https://") {
+        let response = crate::stream::http().get(id).timeout(std::time::Duration::from_secs(15)).send().await.ok()?;
+        if !response.status().is_success() {
+            return None;
         }
+        // Station logos are small; refuse anything big rather than hold it in memory.
+        if response.content_length().is_some_and(|length| length > 2_000_000) {
+            return None;
+        }
+        return response.bytes().await.ok().map(|bytes| bytes.to_vec());
+    }
+
+    match source.as_ref()? {
+        Source::Navidrome(client) => navidrome::cover(client, id, size).await,
+        Source::Jellyfin(api) => jellyfin::cover(api, id, size).await,
     }
 }
 
@@ -62,7 +85,7 @@ impl Source {
 /// for each one as it finishes. `index` is the position in `ids`; entries that
 /// are `None` are skipped, and ids that repeat are downloaded once.
 pub async fn load_cover_ids(
-    source: Source,
+    source: Option<Source>,
     ids: Vec<Option<String>>,
     size: i32,
     on_cover: impl Fn(usize, Cover) + Send + Sync + 'static,
@@ -88,7 +111,7 @@ pub async fn load_cover_ids(
 
         tasks.push(tokio::spawn(async move {
             let Ok(_permit) = limit.acquire_owned().await else { return };
-            let Some(bytes) = source.cover_bytes(&cover_id, size).await else { return };
+            let Some(bytes) = cover_bytes(&source, &cover_id, size).await else { return };
 
             // Decoding is CPU work, so keep it off the async threads.
             let decoded = tokio::task::spawn_blocking(move || decode(&bytes)).await;

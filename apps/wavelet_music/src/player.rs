@@ -14,6 +14,13 @@ use tokio::runtime::Handle;
 
 use crate::model::Track;
 use crate::source::Source;
+use crate::stream::{StreamReader, http};
+
+/// A song ready to decode: downloaded whole, or a live stream.
+enum Audio {
+    Bytes(Vec<u8>),
+    Stream(StreamReader),
+}
 
 /// What the rest of the app needs to know about playback.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -29,7 +36,7 @@ enum Command {
     Next,
     Stop,
     /// A download finished. `generation` is the request it answers.
-    Downloaded { generation: u64, index: usize, audio: Result<Vec<u8>, String> },
+    Downloaded { generation: u64, index: usize, audio: Result<Audio, String> },
 }
 
 /// Handle to the playback thread. Cheap to clone; the thread ends when the
@@ -196,7 +203,7 @@ impl Engine {
                         Err(_) => self.skip_failed(),
                     }
                 } else if index == self.index + 1 {
-                    if let Ok(audio) = audio {
+                    if let Ok(Audio::Bytes(audio)) = audio {
                         self.prefetched = Some((index, audio));
                     }
                 }
@@ -233,7 +240,7 @@ impl Engine {
         match self.prefetched.take() {
             Some((prefetched, audio)) if prefetched == index => {
                 self.loading = false;
-                self.begin(audio);
+                self.begin(Audio::Bytes(audio));
             }
             _ => {
                 self.loading = true;
@@ -244,18 +251,26 @@ impl Engine {
     }
 
     fn request(&self, index: usize) {
-        let (Some(source), Some(track)) = ((self.source)(), self.queue.get(index).cloned()) else {
-            return;
-        };
+        let Some(track) = self.queue.get(index).cloned() else { return };
         let (commands, generation) = (self.commands.clone(), self.generation);
 
+        // A live station: open the stream. Everything else: download the song.
+        if let Some(url) = track.stream.clone() {
+            self.runtime.spawn(async move {
+                let audio = StreamReader::open(&http(), &url).await.map(Audio::Stream);
+                let _ = commands.send(Command::Downloaded { generation, index, audio });
+            });
+            return;
+        }
+
+        let Some(source) = (self.source)() else { return };
         self.runtime.spawn(async move {
-            let audio = source.audio(&track).await;
+            let audio = source.audio(&track).await.map(Audio::Bytes);
             let _ = commands.send(Command::Downloaded { generation, index, audio });
         });
     }
 
-    fn begin(&mut self, audio: Vec<u8>) {
+    fn begin(&mut self, audio: Audio) {
         if self.device.is_none() {
             match rodio::DeviceSinkBuilder::open_default_sink() {
                 Ok(device) => self.device = Some(device),
@@ -265,16 +280,29 @@ impl Engine {
         let Some(device) = &self.device else { return };
 
         let player = rodio::Player::connect_new(device.mixer());
-        match rodio::Decoder::try_from(Cursor::new(audio)) {
-            Ok(source) => player.append(source),
-            Err(_) => return self.skip_failed(),
+        let appended = match audio {
+            Audio::Bytes(bytes) => rodio::Decoder::try_from(Cursor::new(bytes))
+                .map(|source| player.append(source))
+                .is_ok(),
+            Audio::Stream(stream) => {
+                let hint = self.queue.get(self.index).and_then(|track| track.suffix.clone());
+                let mut builder = rodio::Decoder::builder().with_data(stream).with_seekable(false);
+                if let Some(hint) = hint {
+                    builder = builder.with_hint(&hint);
+                }
+                builder.build().map(|source| player.append(source)).is_ok()
+            }
+        };
+        if !appended {
+            return self.skip_failed();
         }
 
         self.player = Some(player);
         self.publish();
 
-        // Fetch the next song while this one plays.
-        if self.index + 1 < self.queue.len() {
+        // Fetch the next song while this one plays (a station is not fetched ahead).
+        let next_is_download = self.queue.get(self.index + 1).is_some_and(|track| track.stream.is_none());
+        if next_is_download {
             self.request(self.index + 1);
         }
     }
@@ -330,6 +358,7 @@ mod tests {
             cover_id: None,
             seconds: 1,
             suffix: Some("wav".into()),
+                stream: None,
         };
         player.play(vec![track("s1", "One"), track("s1", "Two")], 0);
 
@@ -345,6 +374,82 @@ mod tests {
         assert!(titles.contains(&"Two".to_owned()), "second song should follow: {seen:?}");
         let last = seen.last().unwrap();
         assert!(!last.playing, "stops after the queue ends: {seen:?}");
+    }
+
+    /// A radio-style stream: no sign-in, played while it downloads.
+    #[test]
+    #[ignore = "needs an audio device"]
+    fn streams_a_live_station_through_the_default_device() {
+        use std::sync::{Arc, Mutex};
+
+        let server = crate::navidrome::tests::serve();
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+
+        let seen: Arc<Mutex<Vec<Snapshot>>> = Arc::default();
+        let sink = seen.clone();
+        let player = Player::start(
+            runtime.handle().clone(),
+            || None,
+            move |snapshot| sink.lock().unwrap().push(snapshot),
+        );
+
+        player.play(
+            vec![Track {
+                id: "station".into(),
+                title: "Test FM".into(),
+                artist: "Nowhere".into(),
+                cover_id: None,
+                seconds: 0,
+                suffix: Some("wav".into()),
+                stream: Some(format!("http://{server}/live")),
+            }],
+            0,
+        );
+
+        std::thread::sleep(Duration::from_millis(1500));
+        let seen = seen.lock().unwrap().clone();
+        assert!(
+            seen.iter().any(|s| s.playing && s.track.as_ref().is_some_and(|t| t.title == "Test FM")),
+            "{seen:?}"
+        );
+        assert!(!seen.last().unwrap().playing, "the stream ended, so playback stops: {seen:?}");
+    }
+
+    /// Real MP3 and AAC radio streams (SomaFM): `cargo test -p wavelet_music -- --ignored real_radio`
+    #[test]
+    #[ignore = "needs the internet and an audio device"]
+    fn real_radio_streams_play_as_mp3_and_aac() {
+        use std::sync::{Arc, Mutex};
+
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+
+        for (url, hint) in [
+            ("https://ice1.somafm.com/groovesalad-128-mp3", "mp3"),
+            ("https://ice1.somafm.com/groovesalad-64-aac", "aac"),
+        ] {
+            let seen: Arc<Mutex<Vec<Snapshot>>> = Arc::default();
+            let sink = seen.clone();
+            let player = Player::start(runtime.handle().clone(), || None, move |s| sink.lock().unwrap().push(s));
+
+            player.play(
+                vec![Track {
+                    id: hint.into(),
+                    title: hint.into(),
+                    artist: String::new(),
+                    cover_id: None,
+                    seconds: 0,
+                    suffix: Some(hint.into()),
+                    stream: Some(url.into()),
+                }],
+                0,
+            );
+
+            std::thread::sleep(Duration::from_secs(6));
+            let seen = seen.lock().unwrap().clone();
+            let last = seen.last().expect("some state");
+            assert!(last.playing, "{hint} should still be playing after 6 s: {seen:?}");
+            player.stop();
+        }
     }
 
     #[test]

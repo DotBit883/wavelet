@@ -1,0 +1,244 @@
+import { Theme, Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Palette } from "chrome.slint";
+import { Keyboard } from "keyboard.slint";
+import { SearchRow } from "types.slint";
+
+/// A result's picture: its artwork, or a coloured tile with letters.
+component Art inherits Rectangle {
+    in property <SearchRow> hit;
+
+    border-radius: 10px;
+    clip: true;
+    background: mod(root.hit.hue, 8) == 0 ? @linear-gradient(135deg, #64D2FF 0%, #0A84FF 100%)
+        : mod(root.hit.hue, 8) == 1 ? @linear-gradient(135deg, #BF5AF2 0%, #5E5CE6 100%)
+        : mod(root.hit.hue, 8) == 2 ? @linear-gradient(135deg, #30D158 0%, #248A3D 100%)
+        : mod(root.hit.hue, 8) == 3 ? @linear-gradient(135deg, #FF9F0A 0%, #FF375F 100%)
+        : mod(root.hit.hue, 8) == 4 ? @linear-gradient(135deg, #FF453A 0%, #BF2A1F 100%)
+        : mod(root.hit.hue, 8) == 5 ? @linear-gradient(135deg, #FFD60A 0%, #FF9F0A 100%)
+        : mod(root.hit.hue, 8) == 6 ? @linear-gradient(135deg, #AC8E68 0%, #6E5A3C 100%)
+        : @linear-gradient(135deg, #40C8E0 0%, #0A6C7A 100%);
+
+    if root.hit.initials != "" && !root.hit.has-art: Text {
+        text: root.hit.initials;
+        color: white;
+        font-family: Theme.font;
+        font-size: 17px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if root.hit.has-art: Image {
+        source: root.hit.art;
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+    }
+}
+
+component ResultRow inherits Rectangle {
+    in property <SearchRow> hit;
+    in property <bool> last: false;
+    callback clicked();
+
+    height: 64px;
+    opacity: touch.pressed ? 0.6 : 1.0;
+    animate opacity { duration: Motion.press; easing: Motion.standard; }
+
+    Art {
+        x: 4px;
+        y: 8px;
+        width: 48px;
+        height: 48px;
+        hit: root.hit;
+    }
+
+    Text {
+        x: 68px;
+        y: 6px;
+        width: 500px;
+        height: 26px;
+        text: root.hit.title;
+        color: Palette.text;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 68px;
+        y: 34px;
+        width: 500px;
+        height: 22px;
+        text: root.hit.subtitle;
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 400;
+        overflow: elide;
+    }
+
+    if !root.last: Rectangle {
+        x: 68px;
+        y: root.height - 1px;
+        width: parent.width - self.x;
+        height: 1px;
+        background: Palette.bar-edge;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+/// Search: a field with live results, and the touch keyboard underneath.
+/// The results are the app's business; this only reports what was typed.
+export component SearchScreen inherits Rectangle {
+    in property <[SearchRow]> results;
+    in property <bool> busy;
+    in property <string> placeholder: "Search";
+    callback edited(string);
+    callback chosen(string);
+    callback cancel();
+
+    background: Palette.background;
+
+    property <bool> keyboard-open: true;
+    property <string> query <=> input.text;
+
+    init => { input.focus(); }
+
+    // The field (Figma: 644x56 at 20,16)
+    Rectangle {
+        x: 20px;
+        y: 16px;
+        width: 644px;
+        height: 56px;
+        border-radius: 28px;
+        background: Palette.bar;
+
+        // Tapping anywhere in the field (re)opens the keyboard.
+        TouchArea {
+            clicked => {
+                root.keyboard-open = true;
+                input.focus();
+            }
+        }
+
+        Image {
+            x: 16px;
+            y: 16px;
+            width: 24px;
+            height: 24px;
+            source: Icons.search;
+            colorize: Palette.secondary;
+        }
+
+        Text {
+            x: 52px;
+            y: 0px;
+            width: 540px;
+            height: 56px;
+            visible: input.text == "";
+            text: root.placeholder;
+            color: Palette.placeholder;
+            font-family: Theme.font;
+            font-size: 22px;
+            font-weight: 400;
+            vertical-alignment: center;
+        }
+
+        input := TextInput {
+            x: 52px;
+            y: 12px;
+            width: 540px;
+            height: 32px;
+            color: Palette.text;
+            font-family: Theme.font;
+            font-size: 22px;
+            font-weight: 400;
+            single-line: true;
+            vertical-alignment: center;
+            edited => { root.edited(self.text); }
+            accepted => { root.keyboard-open = false; }
+        }
+
+        if input.text != "": Image {
+            x: 604px;
+            y: 16px;
+            width: 24px;
+            height: 24px;
+            source: Icons.clear;
+            colorize: Palette.secondary;
+
+            TouchArea {
+                clicked => {
+                    input.text = "";
+                    root.edited("");
+                    input.focus();
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 680px;
+        y: 16px;
+        width: 100px;
+        height: 56px;
+        opacity: cancel-touch.pressed ? 0.5 : 1.0;
+
+        Text {
+            text: "Cancel";
+            color: Palette.blue;
+            font-family: Theme.font;
+            font-size: 22px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        cancel-touch := TouchArea {
+            clicked => { root.cancel(); }
+        }
+    }
+
+    Flickable {
+        x: 20px;
+        y: 88px;
+        width: 760px;
+        height: root.keyboard-open ? 144px : 372px;
+        content-width: self.width;
+        content-height: root.results.length * 64px;
+        animate height { duration: Motion.quick; easing: Motion.standard; }
+
+        for hit[i] in root.results: ResultRow {
+            x: 0px;
+            y: i * 64px;
+            width: 760px;
+            hit: hit;
+            last: i == root.results.length - 1;
+            clicked => { root.chosen(hit.id); }
+        }
+    }
+
+    if input.text != "" && root.results.length == 0: Text {
+        x: 20px;
+        y: 120px;
+        width: 760px;
+        height: 30px;
+        text: root.busy ? "Searching…" : "No results";
+        color: Palette.secondary;
+        font-family: Theme.font;
+        font-size: 20px;
+        horizontal-alignment: center;
+    }
+
+    if root.keyboard-open: Keyboard {
+        x: 0px;
+        y: 232px;
+        action-label: "Search";
+    }
+}

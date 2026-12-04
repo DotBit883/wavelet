@@ -11,6 +11,7 @@ mod model;
 pub mod navidrome;
 mod player;
 mod source;
+mod stream;
 
 use std::{
     cell::{Cell, RefCell},
@@ -25,13 +26,13 @@ use slint::{
 };
 use tokio::runtime::{Handle, Runtime};
 use wavelet_ui::{
-    LibraryFilter, LibraryItem, LibraryKind, MainWindow, MusicState, MusicView, NowPlaying, TrackRow,
+    LibraryFilter, LibraryItem, LibraryKind, MainWindow, MusicState, MusicView, NowPlaying, SearchRow, TrackRow,
 };
 
-pub use model::{Item, Kind};
+pub use model::{Cover, Item, Kind, Track};
 pub use source::Source;
 
-use model::{Cover, Detail, Track};
+use model::{Detail, Hit, HitKind};
 use player::{Player, Snapshot};
 
 /// Cover sizes (pixels): library cards, song rows, album rows, the mini player.
@@ -51,13 +52,19 @@ static SESSION: AtomicU64 = AtomicU64::new(0);
 static SCREEN_REQUEST: AtomicU64 = AtomicU64::new(0);
 /// The signed-in service.
 static SOURCE: Mutex<Option<Source>> = Mutex::new(None);
+/// Bumped on every keystroke in the search field.
+static SEARCH_REQUEST: AtomicU64 = AtomicU64::new(0);
+/// What the search screen is showing (to find a tapped row's song or item).
+static SEARCH_HITS: Mutex<Vec<Hit>> = Mutex::new(Vec::new());
+/// How long typing must pause before a search is sent.
+const SEARCH_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
 /// The songs of the screen that is open (what Play and a tapped row queue).
 static SCREEN_TRACKS: Mutex<Vec<Track>> = Mutex::new(Vec::new());
 
 thread_local! {
     static INSTALLED: Cell<bool> = const { Cell::new(false) };
     /// Screens to come back to (an album opened from an artist).
-    static HISTORY: RefCell<Vec<Screen>> = const { RefCell::new(Vec::new()) };
+    static HISTORY: RefCell<Vec<Back>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The runtime the music apps run their network tasks on.
@@ -115,9 +122,6 @@ pub fn install(ui: &MainWindow) {
         }
     });
 
-    // TODO: search.
-    state.on_search(|| {});
-
     state.on_open({
         let ui = ui.as_weak();
 
@@ -125,40 +129,92 @@ pub fn install(ui: &MainWindow) {
             let Some(window) = ui.upgrade() else { return };
             let state = window.global::<MusicState>();
             let Some(item) = find_item(&state, &id) else { return };
+            open_item(&window, kind, item);
+        }
+    });
 
-            // Remember the screen we are leaving (artist -> album -> back).
-            if state.get_view() == MusicView::Detail {
-                let tracks = SCREEN_TRACKS.lock().unwrap().clone();
-                HISTORY.with(|history| history.borrow_mut().push(Screen::capture(&state, tracks)));
+    state.on_search({
+        let ui = ui.as_weak();
+
+        move || {
+            let Some(window) = ui.upgrade() else { return };
+            let state = window.global::<MusicState>();
+            SEARCH_REQUEST.fetch_add(1, Ordering::SeqCst);
+            SEARCH_HITS.lock().unwrap().clear();
+            state.set_search_results(ModelRc::default());
+            state.set_search_busy(false);
+            state.set_view(MusicView::Search);
+        }
+    });
+
+    state.on_search_edited({
+        let ui = ui.as_weak();
+
+        move |query| {
+            let Some(window) = ui.upgrade() else { return };
+            let request = SEARCH_REQUEST.fetch_add(1, Ordering::SeqCst) + 1;
+            let query = query.trim().to_owned();
+            let state = window.global::<MusicState>();
+
+            if query.is_empty() {
+                SEARCH_HITS.lock().unwrap().clear();
+                state.set_search_results(ModelRc::default());
+                state.set_search_busy(false);
+                return;
             }
-
-            let request = SCREEN_REQUEST.fetch_add(1, Ordering::SeqCst) + 1;
-            SCREEN_TRACKS.lock().unwrap().clear();
-
-            state.set_detail_kind(kind);
-            state.set_detail_title(item.title.clone());
-            state.set_detail_subtitle(item.subtitle.clone());
-            state.set_detail_cover(item.cover.clone());
-            state.set_tracks(ModelRc::default());
-            state.set_detail_albums(ModelRc::default());
-            state.set_detail_loading(true);
-            state.set_view(MusicView::Detail);
-
             let Some(source) = source() else { return };
-            let session = SESSION.load(Ordering::SeqCst);
 
-            handle().spawn(open_detail(
-                Link { ui: ui.clone(), session },
-                source,
-                request,
-                match kind {
-                    LibraryKind::Album => Kind::Album,
-                    LibraryKind::Artist => Kind::Artist,
-                    LibraryKind::Playlist => Kind::Playlist,
-                },
-                id.to_string(),
-                item.subtitle.to_string(),
-            ));
+            state.set_search_busy(true);
+            let link = Link { ui: ui.clone(), session: SESSION.load(Ordering::SeqCst) };
+            handle().spawn(run_search(link, source, query, request));
+        }
+    });
+
+    state.on_search_chosen({
+        let ui = ui.as_weak();
+        let player = player.clone();
+
+        move |id| {
+            let Some(window) = ui.upgrade() else { return };
+            let hit = SEARCH_HITS.lock().unwrap().iter().find(|hit| hit.id == id.as_str()).cloned();
+            let Some(hit) = hit else { return };
+
+            match (hit.kind, hit.track) {
+                (HitKind::Song, Some(track)) => player.play(vec![track], 0),
+                (kind, _) => {
+                    let state = window.global::<MusicState>();
+                    let cover = state
+                        .get_search_results()
+                        .iter()
+                        .find(|row| row.id == id.as_str())
+                        .filter(|row| row.has_art)
+                        .map(|row| row.art)
+                        .unwrap_or_default();
+                    let item = LibraryItem {
+                        id: hit.id.as_str().into(),
+                        kind: if kind == HitKind::Artist { LibraryKind::Artist } else { LibraryKind::Album },
+                        title: hit.title.as_str().into(),
+                        subtitle: hit.subtitle.as_str().into(),
+                        cover,
+                    };
+                    open_item(&window, item.kind, item);
+                }
+            }
+        }
+    });
+
+    state.on_search_cancel({
+        let ui = ui.as_weak();
+
+        move || {
+            SEARCH_REQUEST.fetch_add(1, Ordering::SeqCst);
+            SEARCH_HITS.lock().unwrap().clear();
+            if let Some(window) = ui.upgrade() {
+                let state = window.global::<MusicState>();
+                state.set_search_results(ModelRc::default());
+                state.set_search_busy(false);
+                state.set_view(MusicView::Library);
+            }
         }
     });
 
@@ -172,9 +228,14 @@ pub fn install(ui: &MainWindow) {
             let state = window.global::<MusicState>();
 
             match HISTORY.with(|history| history.borrow_mut().pop()) {
-                Some(screen) => {
+                Some(Back::Detail(screen)) => {
                     screen.restore(&state);
                     *SCREEN_TRACKS.lock().unwrap() = screen.tracks;
+                }
+                Some(Back::Search) => {
+                    clear_detail(&state);
+                    SCREEN_TRACKS.lock().unwrap().clear();
+                    state.set_view(MusicView::Search);
                 }
                 None => {
                     // Back to the library: free the screen's songs and covers.
@@ -325,7 +386,7 @@ impl Signin {
 
         let covers = self.link.clone();
         let ids = items.iter().map(|item| item.cover_id.clone()).collect();
-        source::load_cover_ids(source, ids, CARD_COVER_SIZE, move |index, cover| {
+        source::load_cover_ids(Some(source), ids, CARD_COVER_SIZE, move |index, cover| {
             covers.post(move |state| set_cover(state, index, cover));
         })
         .await;
@@ -418,10 +479,10 @@ fn start_player(ui: Weak<MainWindow>) -> Player {
         if *shown != cover_id {
             *shown = cover_id.clone();
 
-            let (Some(cover_id), Some(source)) = (cover_id, source()) else { return };
+            let Some(cover_id) = cover_id else { return };
             let ui = ui.clone();
             handle().spawn(source::load_cover_ids(
-                source,
+                source(),
                 vec![Some(cover_id)],
                 NOW_PLAYING_COVER_SIZE,
                 move |_, cover| {
@@ -437,6 +498,30 @@ fn start_player(ui: Weak<MainWindow>) -> Player {
     Player::start(handle(), source, on_change)
 }
 
+/// Plays `queue` from `start` through the shared player (the mini player and
+/// everything else follow). For apps without a sign-in, like internet radio.
+pub fn play(queue: Vec<Track>, start: usize) {
+    if let Some(player) = PLAYER.get() {
+        player.play(queue, start);
+    }
+}
+
+/// Downloads pictures by web address (radio logos), a few at a time, calling
+/// `on_cover(index, cover)` as each arrives. `None` entries are skipped.
+pub async fn load_pictures(
+    urls: Vec<Option<String>>,
+    size: i32,
+    on_cover: impl Fn(usize, Cover) + Send + Sync + 'static,
+) {
+    source::load_cover_ids(None, urls, size, on_cover).await;
+}
+
+/// Builds a Slint image from a decoded cover. Slint images are not `Send`, so
+/// call this on the UI thread.
+pub fn cover_image(cover: Cover) -> Image {
+    to_image(cover)
+}
+
 /// Starts `queue` from the top, shuffled if asked.
 fn play_queue(player: &Player, mut queue: Vec<Track>, shuffle: bool) {
     if shuffle {
@@ -446,6 +531,119 @@ fn play_queue(player: &Player, mut queue: Vec<Track>, shuffle: bool) {
 }
 
 // --- screens ------------------------------------------------------------------
+
+/// Where Back goes from an album/playlist/artist screen.
+enum Back {
+    /// The screen we came from (an artist, when an album was opened from it).
+    Detail(Screen),
+    /// The search results.
+    Search,
+}
+
+/// Opens an album, playlist or artist screen for `item` and loads its content.
+fn open_item(window: &MainWindow, kind: LibraryKind, item: LibraryItem) {
+    let state = window.global::<MusicState>();
+    let ui = window.as_weak();
+
+    // Remember where we came from (library -> artist -> album -> back, or search).
+    match state.get_view() {
+        MusicView::Detail => {
+            let tracks = SCREEN_TRACKS.lock().unwrap().clone();
+            HISTORY.with(|history| history.borrow_mut().push(Back::Detail(Screen::capture(&state, tracks))));
+        }
+        MusicView::Search => HISTORY.with(|history| history.borrow_mut().push(Back::Search)),
+        _ => {}
+    }
+
+    let request = SCREEN_REQUEST.fetch_add(1, Ordering::SeqCst) + 1;
+    SCREEN_TRACKS.lock().unwrap().clear();
+
+    state.set_detail_kind(kind);
+    state.set_detail_title(item.title.clone());
+    state.set_detail_subtitle(item.subtitle.clone());
+    state.set_detail_cover(item.cover.clone());
+    state.set_tracks(ModelRc::default());
+    state.set_detail_albums(ModelRc::default());
+    state.set_detail_loading(true);
+    state.set_view(MusicView::Detail);
+
+    let Some(source) = source() else { return };
+    let session = SESSION.load(Ordering::SeqCst);
+
+    handle().spawn(open_detail(
+        Link { ui, session },
+        source,
+        request,
+        match kind {
+            LibraryKind::Album => Kind::Album,
+            LibraryKind::Artist => Kind::Artist,
+            LibraryKind::Playlist => Kind::Playlist,
+        },
+        item.id.to_string(),
+        item.subtitle.to_string(),
+    ));
+}
+
+/// Runs a search once typing has paused, and shows the results and their pictures.
+async fn run_search(link: Link, source: Source, query: String, request: u64) {
+    tokio::time::sleep(SEARCH_PAUSE).await;
+    // Typed more (or left the screen) in the meantime.
+    if SEARCH_REQUEST.load(Ordering::SeqCst) != request {
+        return;
+    }
+
+    let hits = match source.search(&query).await {
+        Ok(hits) => hits,
+        Err(_) => Vec::new(),
+    };
+    if SEARCH_REQUEST.load(Ordering::SeqCst) != request {
+        return;
+    }
+
+    *SEARCH_HITS.lock().unwrap() = hits.clone();
+    let ids: Vec<Option<String>> = hits.iter().map(|hit| hit.cover_id.clone()).collect();
+
+    link.post(move |state| {
+        if SEARCH_REQUEST.load(Ordering::SeqCst) != request {
+            return;
+        }
+        let rows: Vec<SearchRow> = hits
+            .iter()
+            .map(|hit| SearchRow {
+                id: hit.id.as_str().into(),
+                title: hit.title.as_str().into(),
+                subtitle: hit.subtitle.as_str().into(),
+                art: Image::default(),
+                has_art: false,
+                // Red for songs, blue for albums, green for artists.
+                hue: match hit.kind {
+                    HitKind::Song => 4,
+                    HitKind::Album => 0,
+                    HitKind::Artist => 2,
+                },
+                initials: "".into(),
+            })
+            .collect();
+        state.set_search_results(ModelRc::new(VecModel::from(rows)));
+        state.set_search_busy(false);
+    });
+
+    let covers = link.clone();
+    source::load_cover_ids(Some(source), ids, ROW_COVER_SIZE, move |index, cover| {
+        covers.post(move |state| {
+            if SEARCH_REQUEST.load(Ordering::SeqCst) != request {
+                return;
+            }
+            let model = state.get_search_results();
+            if let Some(mut row) = model.row_data(index) {
+                row.art = to_image(cover);
+                row.has_art = true;
+                model.set_row_data(index, row);
+            }
+        });
+    })
+    .await;
+}
 
 /// A screen's worth of state, kept so that Back can return to it.
 struct Screen {
@@ -561,7 +759,7 @@ async fn open_detail(
     });
 
     let covers = link.clone();
-    let rows = source::load_cover_ids(source.clone(), row_covers, ROW_COVER_SIZE, move |index, cover| {
+    let rows = source::load_cover_ids(Some(source.clone()), row_covers, ROW_COVER_SIZE, move |index, cover| {
         covers.post(move |state| {
             if SCREEN_REQUEST.load(Ordering::SeqCst) != request {
                 return;
@@ -575,7 +773,7 @@ async fn open_detail(
     });
 
     let covers = link.clone();
-    let albums = source::load_cover_ids(source, album_covers, ALBUM_ROW_COVER_SIZE, move |index, cover| {
+    let albums = source::load_cover_ids(Some(source), album_covers, ALBUM_ROW_COVER_SIZE, move |index, cover| {
         covers.post(move |state| {
             if SCREEN_REQUEST.load(Ordering::SeqCst) != request {
                 return;

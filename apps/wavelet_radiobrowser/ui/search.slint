@@ -1,0 +1,13 @@
+import { SearchScreen } from "@wavelet/search.slint";
+import { RadioState } from "state.slint";
+
+/// Search stations by name.
+export component RadioSearch inherits SearchScreen {
+    results: RadioState.search-results;
+    busy: RadioState.search-busy;
+    placeholder: "Search stations";
+
+    edited(query) => { RadioState.search-edited(query); }
+    chosen(id) => { RadioState.search-chosen(id); }
+    cancel => { RadioState.search-cancel(); }
+}
