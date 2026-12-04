@@ -108,6 +108,13 @@ export component LibraryView inherits Rectangle {
         MusicState.filter-changed(filter);
     }
 
+    // YouTube Music has its own tabs (Playlists first, and Songs) and only a
+    // search button.
+    property <bool> youtube: MusicState.source == "youtube";
+    property <int> youtube-index: MusicState.filter == LibraryFilter.playlists ? 0
+        : (MusicState.filter == LibraryFilter.songs ? 1
+        : (MusicState.filter == LibraryFilter.albums ? 2 : 3));
+
     background: Palette.background;
 
     BackButton {
@@ -124,7 +131,7 @@ export component LibraryView inherits Rectangle {
         background: Palette.bar;
 
         Rectangle {
-            x: 4px + root.filter-index * 118px;
+            x: 4px + (root.youtube ? root.youtube-index : root.filter-index) * 118px;
             y: 4px;
             width: 118px;
             height: 48px;
@@ -136,14 +143,42 @@ export component LibraryView inherits Rectangle {
             animate x { duration: Motion.quick; easing: Motion.standard; }
         }
 
-        Segment { x: 4px;   y: 4px; width: 118px; height: 48px; text: "All"; selected: MusicState.filter == LibraryFilter.all; clicked => { root.select(LibraryFilter.all); } }
-        Segment { x: 122px; y: 4px; width: 118px; height: 48px; text: "Albums"; selected: MusicState.filter == LibraryFilter.albums; clicked => { root.select(LibraryFilter.albums); } }
-        Segment { x: 240px; y: 4px; width: 118px; height: 48px; text: "Artists"; selected: MusicState.filter == LibraryFilter.artists; clicked => { root.select(LibraryFilter.artists); } }
-        Segment { x: 358px; y: 4px; width: 118px; height: 48px; text: "Playlists"; selected: MusicState.filter == LibraryFilter.playlists; clicked => { root.select(LibraryFilter.playlists); } }
+        if !root.youtube: Rectangle {
+            Segment { x: 4px;   y: 4px; width: 118px; height: 48px; text: "All"; selected: MusicState.filter == LibraryFilter.all; clicked => { root.select(LibraryFilter.all); } }
+            Segment { x: 122px; y: 4px; width: 118px; height: 48px; text: "Albums"; selected: MusicState.filter == LibraryFilter.albums; clicked => { root.select(LibraryFilter.albums); } }
+            Segment { x: 240px; y: 4px; width: 118px; height: 48px; text: "Artists"; selected: MusicState.filter == LibraryFilter.artists; clicked => { root.select(LibraryFilter.artists); } }
+            Segment { x: 358px; y: 4px; width: 118px; height: 48px; text: "Playlists"; selected: MusicState.filter == LibraryFilter.playlists; clicked => { root.select(LibraryFilter.playlists); } }
+        }
+        if root.youtube: Rectangle {
+            Segment { x: 4px; y: 4px; width: 118px; height: 48px; text: "Playlists"; selected: MusicState.filter == LibraryFilter.playlists; clicked => { root.select(LibraryFilter.playlists); } }
+            Segment { x: 122px; y: 4px; width: 118px; height: 48px; text: "Songs"; selected: MusicState.filter == LibraryFilter.songs; clicked => { root.select(LibraryFilter.songs); } }
+            Segment { x: 240px; y: 4px; width: 118px; height: 48px; text: "Albums"; selected: MusicState.filter == LibraryFilter.albums; clicked => { root.select(LibraryFilter.albums); } }
+            Segment { x: 358px; y: 4px; width: 118px; height: 48px; text: "Artists"; selected: MusicState.filter == LibraryFilter.artists; clicked => { root.select(LibraryFilter.artists); } }
+        }
     }
 
     // Search and profile (profile signs out until there is an account screen).
-    Surface {
+    if root.youtube: Surface {
+        x: 724px;
+        y: 16px;
+        width: 56px;
+        height: 56px;
+        border-radius: 28px;
+
+        Image {
+            x: 14px;
+            y: 14px;
+            width: 28px;
+            height: 28px;
+            source: Icons.search;
+            colorize: Palette.text;
+        }
+        TouchArea {
+            clicked => { MusicState.search(); }
+        }
+    }
+
+    if !root.youtube: Surface {
         x: 656px;
         y: 16px;
         width: 124px;

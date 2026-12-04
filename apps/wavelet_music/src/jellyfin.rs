@@ -328,6 +328,8 @@ pub async fn load_detail(
     };
 
     match kind {
+        // Songs play straight from the library; they have no screen.
+        Kind::Song => {}
         Kind::Album => {
             detail.tracks = album_songs(api, id).await?;
         }

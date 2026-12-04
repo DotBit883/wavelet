@@ -1,0 +1,9 @@
+// What the Settings screens may do: manage the network and restart the device.
+polkit.addRule(function (action, subject) {
+    if (subject.user == "agl-driver" &&
+        (action.id.indexOf("org.freedesktop.NetworkManager.") == 0 ||
+         action.id == "org.freedesktop.login1.reboot" ||
+         action.id == "org.freedesktop.login1.reboot-multiple-sessions")) {
+        return polkit.Result.YES;
+    }
+});

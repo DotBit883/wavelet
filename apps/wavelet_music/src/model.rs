@@ -5,6 +5,8 @@ pub enum Kind {
     Album,
     Artist,
     Playlist,
+    /// A single song in the library (YouTube Music).
+    Song,
 }
 
 /// One entry in the library: an album, an artist or a playlist.

@@ -19,6 +19,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav"] }
 tracing = "0.1.44"
+ytmapi-rs = "0.3.4"
+yt-dlp = "2.10.1"
+tempfile = "3.27.0"
 
 [dev-dependencies]
 toml = "1.2.3"

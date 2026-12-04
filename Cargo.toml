@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["apps/*", "shell/*"]
+members = ["apps/*", "hmi/*"]
 
 [workspace.dependencies]
-wavelet_config = { path = "shell/wavelet_config" }
-wavelet_core = { path = "shell/wavelet_core" }
-wavelet_ui = { path = "shell/wavelet_ui" }
+wavelet_config = { path = "hmi/wavelet_config" }
+wavelet_core = { path = "hmi/wavelet_core" }
+wavelet_ui = { path = "hmi/wavelet_ui" }
 
 slint = { version = "1.19.1", default-features = false, features = [
     "std",

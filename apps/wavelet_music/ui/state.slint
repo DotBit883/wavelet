@@ -6,9 +6,9 @@ import { SearchRow } from "@wavelet/types.slint";
 
 export enum MusicView { login, library, detail, search }
 
-export enum LibraryKind { album, artist, playlist }
+export enum LibraryKind { album, artist, playlist, song }
 
-export enum LibraryFilter { all, albums, artists, playlists }
+export enum LibraryFilter { all, albums, artists, playlists, songs }
 
 export struct LibraryItem {
     id: string,
@@ -51,6 +51,8 @@ export global MusicState {
     /// Jellyfin Quick Connect: ask the server for a code (argument: server address).
     callback quick-connect-start(string);
     callback quick-connect-cancel();
+    /// A music app came on screen (its service id).
+    callback opened(string);
     /// The Quick Connect code to type on another device, while waiting for approval.
     in property <string> quick-code;
     /// The same code, one digit per entry (Slint cannot slice strings).

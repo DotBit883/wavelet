@@ -16,6 +16,14 @@ pub enum Account {
 }
 
 impl Account {
+    /// The id the UI uses for the service.
+    pub fn service(&self) -> &'static str {
+        match self {
+            Account::Navidrome { .. } => "navidrome",
+            Account::Jellyfin { .. } => "jellyfin",
+        }
+    }
+
     pub fn load() -> Option<Self> {
         wavelet_config::load(FILE)
     }

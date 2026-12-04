@@ -1,0 +1,24 @@
+[Unit]
+Description=Wavelet
+Requires=agl-compositor.service
+BindsTo=wavelet-shell.service
+After=agl-compositor.service wavelet-shell.service
+
+[Service]
+User=agl-driver
+Group=agl-driver
+SupplementaryGroups=audio video
+Environment=XDG_RUNTIME_DIR=/run/user/1001
+# agl-compositor's socket is not in the user's runtime folder.
+Environment=WAYLAND_DISPLAY=/run/wayland-0
+# Play through the amplifier HAT.
+Environment=ALSA_CARD=sndrpihifiberry
+# The amplifier starts muted. -10 dB leaves headroom (it goes up to +24 dB);
+# Wavelet's own volume works below this. The card may take a moment to appear.
+ExecStartPre=-/bin/sh -c 'for i in 1 2 3 4 5; do amixer -q -c sndrpihifiberry sset Master -- -10dB && break; sleep 1; done'
+ExecStart=/usr/bin/wavelet
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

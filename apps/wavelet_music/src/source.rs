@@ -5,7 +5,7 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use crate::model::{Cover, Detail, Hit, Kind, Track};
-use crate::{jellyfin, navidrome};
+use crate::{jellyfin, navidrome, youtube};
 
 /// How many covers to download at once.
 const COVER_DOWNLOADS: usize = 4;
@@ -15,6 +15,7 @@ const COVER_DOWNLOADS: usize = 4;
 pub enum Source {
     Navidrome(opensubsonic::Client),
     Jellyfin(jellyfin::Api),
+    Youtube(youtube::Api),
 }
 
 impl Source {
@@ -23,6 +24,7 @@ impl Source {
         match self {
             Source::Navidrome(_) => "navidrome",
             Source::Jellyfin(_) => "jellyfin",
+            Source::Youtube(_) => "youtube",
         }
     }
 
@@ -31,6 +33,7 @@ impl Source {
         match self {
             Source::Navidrome(client) => navidrome::load_detail(client, kind, id, subtitle).await,
             Source::Jellyfin(api) => jellyfin::load_detail(api, kind, id, subtitle).await,
+            Source::Youtube(api) => youtube::load_detail(api, kind, id, subtitle).await,
         }
     }
 
@@ -39,6 +42,7 @@ impl Source {
         match self {
             Source::Navidrome(client) => navidrome::album_tracks(client, album_ids).await,
             Source::Jellyfin(api) => jellyfin::album_tracks(api, album_ids).await,
+            Source::Youtube(api) => youtube::album_tracks(api, album_ids).await,
         }
     }
 
@@ -47,6 +51,7 @@ impl Source {
         match self {
             Source::Navidrome(client) => navidrome::search(client, query).await,
             Source::Jellyfin(api) => jellyfin::search(api, query).await,
+            Source::Youtube(api) => youtube::search(api, query).await,
         }
     }
 
@@ -55,6 +60,9 @@ impl Source {
         match self {
             Source::Navidrome(client) => navidrome::fetch_audio(client, track).await,
             Source::Jellyfin(api) => jellyfin::fetch_audio(api, track).await,
+            Source::Youtube(_) => youtube::fetch_audio(&track.id)
+                .await
+                .inspect_err(|error| tracing::warn!("youtube: {error}")),
         }
     }
 
@@ -78,6 +86,8 @@ async fn cover_bytes(source: &Option<Source>, id: &str, size: i32) -> Option<Vec
     match source.as_ref()? {
         Source::Navidrome(client) => navidrome::cover(client, id, size).await,
         Source::Jellyfin(api) => jellyfin::cover(api, id, size).await,
+        // Its pictures are web addresses, handled above.
+        Source::Youtube(_) => None,
     }
 }
 

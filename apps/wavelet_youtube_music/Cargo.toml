@@ -5,5 +5,7 @@ edition = "2024"
 
 [dependencies]
 wavelet_core.workspace = true
+wavelet_ui.workspace = true
+wavelet_music = { path = "../wavelet_music" }
 
 slint.workspace = true

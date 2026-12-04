@@ -73,8 +73,8 @@ pub struct Player {
 }
 
 impl Player {
-    /// Starts the playback thread. `source` supplies the current connection
-    /// (it changes when the user signs in again); downloads run on `runtime`.
+    /// Starts the playback thread. `source` supplies the connection a new queue
+    /// plays from; downloads run on `runtime`.
     pub fn start(
         runtime: Handle,
         source: impl Fn() -> Option<Source> + Send + 'static,
@@ -162,6 +162,8 @@ struct Engine {
     source: Box<dyn Fn() -> Option<Source> + Send>,
     on_change: Box<dyn Fn(Snapshot) + Send>,
     commands: Sender<Command>,
+    /// The connection the queue came from, taken when it was started.
+    connection: Option<Source>,
 
     /// Opened on first use, so an app that never plays does not touch audio.
     device: Option<rodio::MixerDeviceSink>,
@@ -192,6 +194,7 @@ impl Engine {
             source,
             on_change,
             commands,
+            connection: None,
             device: None,
             player: None,
             queue: Vec::new(),
@@ -221,6 +224,7 @@ impl Engine {
                     return;
                 }
                 self.queue = queue;
+                self.connection = (self.source)();
                 self.start_track(start.min(self.queue.len() - 1));
             }
             Command::Toggle => match &self.player {
@@ -385,7 +389,7 @@ impl Engine {
             return;
         }
 
-        let Some(source) = (self.source)() else { return };
+        let Some(source) = self.connection.clone() else { return };
         self.runtime.spawn(async move {
             let audio = source.audio(&track).await.map(Audio::Bytes);
             let _ = commands.send(Command::Downloaded { generation, index, audio });

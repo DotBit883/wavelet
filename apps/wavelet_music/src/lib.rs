@@ -15,6 +15,7 @@ pub mod navidrome;
 mod player;
 mod source;
 mod stream;
+pub mod youtube;
 
 use tracing::{info, warn};
 use std::{
@@ -57,6 +58,8 @@ static SESSION: AtomicU64 = AtomicU64::new(0);
 static SCREEN_REQUEST: AtomicU64 = AtomicU64::new(0);
 /// The signed-in service.
 static SOURCE: Mutex<Option<Source>> = Mutex::new(None);
+/// The one the play queue came from, which may no longer be the one on screen.
+static PLAYING_SOURCE: Mutex<Option<Source>> = Mutex::new(None);
 /// Bumped on every keystroke in the search field.
 static SEARCH_REQUEST: AtomicU64 = AtomicU64::new(0);
 /// What the search screen is showing (to find a tapped row's song or item).
@@ -101,6 +104,16 @@ pub fn install(ui: &MainWindow) {
     let _ = PLAYER.set(player.clone());
     let state = ui.global::<MusicState>();
 
+    state.on_opened({
+        let ui = ui.as_weak();
+
+        move |service| {
+            if let Some(window) = ui.upgrade() {
+                open_service(&window, &service);
+            }
+        }
+    });
+
     state.on_sign_out({
         let ui = ui.as_weak();
         let player = player.clone();
@@ -136,6 +149,16 @@ pub fn install(ui: &MainWindow) {
         move |kind, id| {
             let Some(window) = ui.upgrade() else { return };
             let state = window.global::<MusicState>();
+            // A library song plays, followed by the ones after it.
+            if kind == LibraryKind::Song {
+                if let (Some(Source::Youtube(api)), Some(player)) = (source(), PLAYER.get()) {
+                    let songs = api.songs();
+                    if let Some(index) = songs.iter().position(|track| track.id == id.as_str()) {
+                        player.play(songs.to_vec(), index);
+                    }
+                }
+                return;
+            }
             let Some(item) = find_item(&state, &id) else { return };
             open_item(&window, kind, item);
         }
@@ -398,6 +421,27 @@ pub fn apply_sound_settings() {
 
 // --- signing in -------------------------------------------------------------
 
+/// A music app came on screen: bring its library back if another one has the
+/// screens. YouTube Music loads anonymously; the others use the saved sign-in.
+fn open_service(window: &MainWindow, service: &str) {
+    if source().is_some_and(|source| source.name() == service) {
+        // Abandon whatever another app started loading meanwhile.
+        cancel_signin(window);
+        return;
+    }
+    window.global::<MusicState>().set_error("".into());
+    if service == "youtube" {
+        handle().spawn(begin_signin(window).youtube());
+        return;
+    }
+    match Account::load().filter(|account| account.service() == service) {
+        Some(account) => {
+            handle().spawn(resume(begin_signin(window), account));
+        }
+        None => cancel_signin(window),
+    }
+}
+
 /// Signs in with the remembered account. The server may not be reachable yet
 /// (the network is still coming up), so it tries a few more times. Signing in
 /// by hand in the meantime ends this.
@@ -415,7 +459,7 @@ async fn resume(signin: Signin, account: Account) {
             return;
         }
         match result {
-            Ok((source, items)) => return signin.succeed(source, account, items).await,
+            Ok((source, items)) => return signin.succeed(source, Some(account), items).await,
             Err(message) => signin.fail(message),
         }
         if wait == 0 {
@@ -483,22 +527,21 @@ impl Signin {
     }
 
     /// Signed in: shows the library, then fills in its covers.
-    async fn succeed(self, source: Source, account: Account, items: Vec<Item>) {
+    async fn succeed(self, source: Source, account: Option<Account>, items: Vec<Item>) {
         if !self.is_current() {
             return;
         }
 
-        account.save();
-        info!("signed in to {}", source.name());
+        // Anonymous YouTube Music leaves the saved sign-in alone.
+        if let Some(account) = &account {
+            account.save();
+        }
+        info!("{} library loaded", source.name());
 
-        // A different service replaces the one that was signed in.
+        // A different service takes over the screens. Music that is playing
+        // carries on: the player keeps the connection it started with.
         let previous = SOURCE.lock().unwrap().replace(source.clone());
         let replaced = previous.is_some_and(|previous| previous.name() != source.name());
-        if replaced {
-            if let Some(player) = PLAYER.get() {
-                player.stop();
-            }
-        }
 
         let shown = items.clone();
         let name = source.name();
@@ -509,7 +552,8 @@ impl Signin {
             }
             state.set_source(name.into());
             state.set_all_items(item_model(shown));
-            state.set_filter(LibraryFilter::All);
+            // YouTube Music has no "All" tab.
+            state.set_filter(if name == "youtube" { LibraryFilter::Playlists } else { LibraryFilter::All });
             apply_filter(state);
             state.set_busy(false);
             state.set_quick_code("".into());
@@ -535,8 +579,16 @@ impl Signin {
                     username: username.trim().to_owned(),
                     password,
                 };
-                self.succeed(Source::Navidrome(client), account, items).await
+                self.succeed(Source::Navidrome(client), Some(account), items).await
             }
+            Err(message) => self.fail(message),
+        }
+    }
+
+    /// YouTube Music needs no sign-in: just loads what it shows.
+    async fn youtube(self) {
+        match youtube::connect().await {
+            Ok((api, items)) => self.succeed(Source::Youtube(api), None, items).await,
             Err(message) => self.fail(message),
         }
     }
@@ -546,7 +598,7 @@ impl Signin {
         match jellyfin::connect_password(&server, &username, &password).await {
             Ok((api, items)) => {
                 let account = api.account();
-                self.succeed(Source::Jellyfin(api), account, items).await
+                self.succeed(Source::Jellyfin(api), Some(account), items).await
             }
             Err(message) => self.fail(message),
         }
@@ -568,7 +620,7 @@ impl Signin {
             match pending.poll().await {
                 Ok(Some((api, items))) => {
                     let account = api.account();
-                    return self.succeed(Source::Jellyfin(api), account, items).await;
+                    return self.succeed(Source::Jellyfin(api), Some(account), items).await;
                 }
                 Ok(None) => {}
                 Err(message) => return self.fail(message),
@@ -672,7 +724,7 @@ fn start_player(ui: Weak<MainWindow>) -> Player {
             let current = shown_cover.clone();
             let wanted = cover_id.clone();
             handle().spawn(source::load_cover_ids(
-                source(),
+                PLAYING_SOURCE.lock().unwrap().clone(),
                 vec![Some(cover_id)],
                 NOW_PLAYING_COVER_SIZE,
                 move |_, cover| {
@@ -689,7 +741,12 @@ fn start_player(ui: Weak<MainWindow>) -> Player {
         }
     };
 
-    Player::start(handle(), source, on_change)
+    let take_source = || {
+        let source = source();
+        *PLAYING_SOURCE.lock().unwrap() = source.clone();
+        source
+    };
+    Player::start(handle(), take_source, on_change)
 }
 
 /// Plays `queue` from `start` through the shared player (the mini player and
@@ -772,6 +829,7 @@ fn open_item(window: &MainWindow, kind: LibraryKind, item: LibraryItem) {
             LibraryKind::Album => Kind::Album,
             LibraryKind::Artist => Kind::Artist,
             LibraryKind::Playlist => Kind::Playlist,
+            LibraryKind::Song => Kind::Song,
         },
         item.id.to_string(),
         item.subtitle.to_string(),
@@ -1009,6 +1067,7 @@ fn item_model(items: Vec<Item>) -> ModelRc<LibraryItem> {
                 Kind::Album => LibraryKind::Album,
                 Kind::Artist => LibraryKind::Artist,
                 Kind::Playlist => LibraryKind::Playlist,
+                Kind::Song => LibraryKind::Song,
             },
             title: item.title.into(),
             subtitle: item.subtitle.into(),
@@ -1025,7 +1084,8 @@ fn apply_filter(state: &MusicState) {
     let filter = state.get_filter();
 
     let shown = state.get_all_items().filter(move |item| match filter {
-        LibraryFilter::All => true,
+        LibraryFilter::All => item.kind != LibraryKind::Song,
+        LibraryFilter::Songs => item.kind == LibraryKind::Song,
         LibraryFilter::Albums => item.kind == LibraryKind::Album,
         LibraryFilter::Artists => item.kind == LibraryKind::Artist,
         LibraryFilter::Playlists => item.kind == LibraryKind::Playlist,

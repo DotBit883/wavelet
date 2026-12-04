@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-wavelet_config = { version = "0.1.0", path = "../../shell/wavelet_config" }
+wavelet_config = { version = "0.1.0", path = "../../hmi/wavelet_config" }
 wavelet_core.workspace = true
 wavelet_ui.workspace = true
 wavelet_music = { path = "../wavelet_music" }

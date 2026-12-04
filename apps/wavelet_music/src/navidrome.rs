@@ -122,6 +122,8 @@ pub async fn load_detail(
     };
 
     match kind {
+        // Songs play straight from the library; they have no screen.
+        Kind::Song => {}
         Kind::Album => {
             let album = client.get_album(id).await.map_err(|error| describe(&error))?;
             detail.tracks = album.song.iter().map(track_from).collect();

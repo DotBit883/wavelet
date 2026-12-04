@@ -1,14 +1,63 @@
-import { AppFrame, InfoCard } from "@wavelet/chrome.slint";
+import { Theme } from "@wavelet/theme.slint";
+import { BackButton, Palette } from "@wavelet/chrome.slint";
+import { MiniPlayer } from "@wavelet/mini_player.slint";
+import { MusicState, MusicView } from "@wavelet_music/state.slint";
+import { PrimaryButton } from "@wavelet_music/forms.slint";
+import { LibraryView } from "@wavelet_music/library.slint";
+import { DetailView } from "@wavelet_music/detail.slint";
+import { MusicSearch } from "@wavelet_music/search.slint";
 
-export component YoutubeMusicScreen inherits AppFrame {
-    title: "YouTube Music";
+/// While the library loads, or when it could not.
+component Waiting inherits Rectangle {
+    callback back();
 
-    InfoCard {
-        x: 20px;
-        y: 106px;
-        icon: @image-url("../assets/icon.svg");
-        tile: @linear-gradient(180deg, #FF4D63 0%, #E0002A 100%);
-        heading: "Coming Soon";
-        text: "YouTube Music support is on the way.";
+    background: Palette.background;
+
+    BackButton {
+        clicked => { root.back(); }
     }
+
+    Text {
+        x: 60px;
+        y: 150px;
+        width: 680px;
+        height: 60px;
+        text: MusicState.error != "" ? MusicState.error : "Loading…";
+        color: MusicState.error != "" ? Palette.error : Palette.secondary;
+        font-family: Theme.font;
+        font-size: 20px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    if MusicState.error != "": PrimaryButton {
+        x: 240px;
+        y: 240px;
+        width: 320px;
+        text: "Try Again";
+        clicked => { MusicState.opened("youtube"); }
+    }
+
+    MiniPlayer {
+        x: 20px;
+        y: 372px;
+    }
+}
+
+export component YoutubeMusicScreen inherits Rectangle {
+    callback back();
+
+    property <bool> mine: MusicState.source == "youtube";
+
+    init => { MusicState.opened("youtube"); }
+
+    if !root.mine: Waiting {
+        back => { root.back(); }
+    }
+    if root.mine && MusicState.view == MusicView.library: LibraryView {
+        back => { root.back(); }
+    }
+    if root.mine && MusicState.view == MusicView.detail: DetailView { }
+    if root.mine && MusicState.view == MusicView.search: MusicSearch { }
 }

@@ -7,6 +7,8 @@ import { LoginView } from "login.slint";
 export component NavidromeScreen inherits Rectangle {
     callback back();
 
+    init => { MusicState.opened("navidrome"); }
+
     property <bool> mine: MusicState.source == "navidrome";
 
     // The music screens are shared with Jellyfin; whichever service is signed in
