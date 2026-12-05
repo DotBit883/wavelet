@@ -54,8 +54,16 @@ fn nmcli(args: &[&str], input: Option<&str>) -> Result<String, String> {
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
-    let message = String::from_utf8_lossy(&output.stderr);
-    Err(message.lines().last().unwrap_or("nmcli failed").trim_start_matches("Error: ").to_owned())
+    Err(reason(&String::from_utf8_lossy(&output.stderr)))
+}
+
+/// What went wrong, out of what `nmcli` printed. A failed connection ends with a
+/// "Hint:" about reading logs, so the last line alone would hide the reason.
+fn reason(stderr: &str) -> String {
+    let mut lines = stderr.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("Hint:"));
+    let error = lines.clone().find(|line| line.starts_with("Error:"));
+    let line = error.or_else(|| lines.next_back()).unwrap_or("nmcli failed");
+    line.trim_start_matches("Error: ").to_owned()
 }
 
 /// Splits one line of `nmcli -t` output, where `:` and `\` are escaped.
@@ -242,6 +250,13 @@ fn check(manual: &Manual) -> Result<(String, String, String, u32), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_reason_for_a_failure() {
+        let text = "Error: Connection activation failed: No secrets.\nHint: use 'journalctl -xe' to get more details.\n";
+        assert_eq!(reason(text), "Connection activation failed: No secrets.");
+        assert_eq!(reason(""), "nmcli failed");
+    }
 
     #[test]
     fn reads_network_lists() {

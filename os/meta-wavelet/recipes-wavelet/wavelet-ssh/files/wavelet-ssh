@@ -1,0 +1,60 @@
+#!/bin/sh
+# Turns password SSH for the "wavelet" user on and off, for Wavelet's settings.
+# Runs as root, one request per connection to /run/wavelet-ssh.sock:
+#   status | on | off | forget | password (followed by the password on a line)
+# Answers "on", "off", "unset" (no password yet) or "error <reason>".
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+flag=/etc/wavelet-ssh-enabled
+user=wavelet
+
+fail() { echo "error $1"; exit 0; }
+
+hash() { awk -F: -v user="$user" '$1 == user { print $2 }' /etc/shadow; }
+
+state() {
+    case $(hash) in
+        '$'*) if [ -f "$flag" ]; then echo on; else echo off; fi ;;
+        '!$'*) echo off ;;
+        *) echo unset ;;
+    esac
+}
+
+start() {
+    touch "$flag" || fail "SSH couldn't be turned on."
+    systemctl restart sshd.socket || fail "The SSH server didn't start."
+}
+
+stop() {
+    rm -f "$flag"
+    case $(hash) in '$'*) usermod -L "$user" ;; esac
+    # A build with a debugging key for root keeps listening for that key.
+    [ -s /root/.ssh/authorized_keys ] || systemctl stop sshd.socket
+    # End sessions that are already open.
+    pkill -KILL -u "$user"
+}
+
+IFS= read -r request
+case $request in
+    status) ;;
+    on)
+        case $(hash) in
+            '!$'*) usermod -U "$user" || fail "SSH couldn't be turned on." ;;
+            '$'*) ;;
+            *) fail "Set an SSH password first." ;;
+        esac
+        start
+        ;;
+    off) stop ;;
+    forget)
+        stop
+        usermod -p '!' "$user"
+        ;;
+    password)
+        IFS= read -r password
+        [ "${#password}" -ge 8 ] || fail "SSH passwords have at least 8 characters."
+        printf '%s:%s\n' "$user" "$password" | chpasswd || fail "That password wasn't accepted."
+        start
+        ;;
+    *) fail "Unknown request." ;;
+esac
+state

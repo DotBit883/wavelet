@@ -1,0 +1,12 @@
+[Unit]
+Description=Requests from Wavelet to turn SSH on or off
+
+[Socket]
+ListenStream=/run/wavelet-ssh.sock
+# Only Wavelet's user may ask.
+SocketUser=agl-driver
+SocketMode=0600
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

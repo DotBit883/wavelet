@@ -1,5 +1,6 @@
 mod network;
 mod pages;
+mod ssh;
 mod system;
 
 use slint::{ComponentHandle, Image};

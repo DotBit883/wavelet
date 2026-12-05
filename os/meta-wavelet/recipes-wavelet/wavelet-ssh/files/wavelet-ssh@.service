@@ -1,0 +1,8 @@
+[Unit]
+Description=Change SSH access for Wavelet
+
+[Service]
+ExecStart=/usr/libexec/wavelet-ssh
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal

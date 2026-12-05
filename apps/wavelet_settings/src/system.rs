@@ -102,6 +102,11 @@ pub fn address() -> String {
     if std::path::Path::new("/run/avahi-daemon").exists() {
         return format!("{}.local", hostname());
     }
+    ip_address()
+}
+
+/// The address on the local network, or the host name when there is none.
+pub fn ip_address() -> String {
     // Connecting a UDP socket sends nothing; it only picks the local address.
     std::net::UdpSocket::bind("0.0.0.0:0")
         .and_then(|socket| {

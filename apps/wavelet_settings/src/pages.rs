@@ -12,7 +12,7 @@ use tracing::{Level, info, warn};
 use wavelet_config::{settings, update};
 use wavelet_ui::{LogLine, MainWindow, MusicState, SettingsRow, SettingsSection, SettingsState};
 
-use crate::{network, system};
+use crate::{network, ssh, system};
 
 const SCREENSAVER_CHOICES: [u32; 6] = [1, 2, 5, 10, 30, 0];
 const SCREEN_OFF_CHOICES: [u32; 5] = [5, 15, 30, 60, 0];
@@ -28,6 +28,7 @@ struct State {
     typed: HashMap<String, String>,
     // Network facts, loaded in the background.
     wifi_on: bool,
+    ssh: ssh::State,
     networks: Vec<network::Network>,
     /// The device of the page that is open.
     device: Option<network::Device>,
@@ -165,6 +166,9 @@ fn background<T: Send + 'static>(
 /// Fetches what the open page needs from NetworkManager.
 fn load(window: &MainWindow) {
     let page = page();
+    if page == "remote" && ssh::available() {
+        return ssh_change(window, ssh::state);
+    }
     let kind = match page.as_str() {
         "wifi" | "wifi-network" => "wifi",
         "ethernet" => "ethernet",
@@ -232,6 +236,22 @@ fn change(window: &MainWindow, progress: &str, then_back: bool, work: impl FnOnc
             if page() == from {
                 notice(window, message);
             }
+        }
+    });
+}
+
+/// Asks the SSH helper something and shows where that leaves SSH.
+fn ssh_change(window: &MainWindow, work: impl FnOnce() -> Result<ssh::State, String> + Send + 'static) {
+    background(window.as_weak(), work, |window, result| {
+        match result {
+            Ok(state) => with(|s| s.ssh = state),
+            Err(message) => {
+                warn!("ssh: {message}");
+                notice(window, message);
+            }
+        }
+        if matches!(page().as_str(), "remote" | "ssh-password") {
+            show(window);
         }
     });
 }
@@ -405,12 +425,26 @@ fn build(page: &str) -> (String, Vec<Vec<SettingsRow>>) {
                 security.push(valued("remote-password", "Password", "nav", value));
             }
             sections.push(security);
+            if ssh::available() {
+                let state = with(|s| s.ssh);
+                let password = if state == ssh::State::Unset { "Not set" } else { "••••••••" };
+                let mut rows = vec![
+                    switch("ssh", "SSH", state == ssh::State::On),
+                    valued("ssh-password", "SSH Password", "nav", password),
+                ];
+                if state == ssh::State::On {
+                    // The number, as ".local" names don't resolve on every network.
+                    rows.push(info_row("Connect With", format!("ssh {}@{}", ssh::USER, system::ip_address())));
+                }
+                sections.push(rows);
+            }
             ("Remote Control".into(), sections)
         }
         "remote-password" => (
             "Password".into(),
             vec![vec![input("remote-password", "Password", &settings.remote_password, true)]],
         ),
+        "ssh-password" => ("SSH Password".into(), vec![vec![input("ssh-password", "Password", "", true)]]),
         "system" => (
             "System".into(),
             vec![
@@ -524,7 +558,7 @@ fn activate(window: &MainWindow, id: &str) {
         ("general", "name" | "datetime")
         | ("datetime", "timezone")
         | ("system", "logs" | "about")
-        | ("remote", "remote-password") => open(window, id),
+        | ("remote", "remote-password" | "ssh-password") => open(window, id),
 
         ("screensaver", _) => {
             if let Ok(value) = id.parse() {
@@ -648,6 +682,15 @@ fn toggled(window: &MainWindow, id: &str, value: bool) {
             });
             change(window, if value { "Turning on…" } else { "Turning off…" }, false, move || network::set_wifi(value));
         }
+        "ssh" => {
+            // It can't be turned on without a password: ask for one first.
+            if value && with(|s| s.ssh) == ssh::State::Unset {
+                return open(window, "ssh-password");
+            }
+            info!("SSH turned {}", if value { "on" } else { "off" });
+            with(|s| s.ssh = if value { ssh::State::On } else { ssh::State::Off });
+            ssh_change(window, move || ssh::set_on(value));
+        }
         "autojoin" => {
             let Some(device) = with(|s| s.device.clone()) else { return };
             with(|s| s.profile.0 = value);
@@ -674,6 +717,13 @@ fn submitted(window: &MainWindow, id: &str) {
                 wavelet_music::apply_remote_settings(window);
             }
             back(window);
+        }
+        ("ssh-password", _) => {
+            let Some(password) = typed.filter(|p| p.chars().count() >= 8) else {
+                return notice(window, "SSH passwords have at least 8 characters.");
+            };
+            back(window);
+            ssh_change(window, move || ssh::set_password(&password));
         }
         ("wifi-password", "password") => {
             let Some(password) = typed.filter(|p| p.len() >= 8) else {
@@ -713,6 +763,11 @@ fn confirmed(window: &MainWindow) {
         }
         "reset" => {
             info!("resetting");
+            if ssh::available()
+                && let Err(message) = ssh::forget()
+            {
+                warn!("ssh: {message}");
+            }
             window.global::<MusicState>().invoke_sign_out();
             wavelet_config::remove("radio_favorites.toml");
             wavelet_config::remove("radio_favorites.json");
