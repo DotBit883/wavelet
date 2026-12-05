@@ -46,7 +46,6 @@ pub(crate) fn show(ui: &MainWindow, settings: &Settings) {
     let preferences = ui.global::<Preferences>();
     preferences.set_brightness(settings.brightness);
     preferences.set_screensaver_label(after(settings.screensaver_minutes).into());
-    preferences.set_screen_off_label(after(settings.screen_off_minutes).into());
     preferences.set_preset(PRESETS.iter().position(|p| *p == settings.preset).map_or(-1, |i| i as i32));
     preferences.set_bass(settings.bass / TONE_RANGE);
     preferences.set_treble(settings.treble / TONE_RANGE);

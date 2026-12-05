@@ -35,7 +35,6 @@ export component MainWindow inherits Window {
     default-font-family: Theme.font;
 
     in property <Screen> screen: Screen.home;
-    in property <bool> screen-off;
     in property <[AppEntry]> apps;
     in property <int> page;
     in property <int> page-count;
@@ -248,13 +247,6 @@ export component MainWindow inherits Window {
     // Software dimming: lies over everything and takes no input.
     if Preferences.dim > 0: Rectangle {
         background: black.with-alpha(Preferences.dim);
-    }
-
-    if root.screen-off: Rectangle {
-        background: black;
-        TouchArea {
-            pointer-event(event) => { root.activity(); }
-        }
     }
 
     init => { focus.focus(); }

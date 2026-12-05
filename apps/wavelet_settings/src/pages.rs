@@ -15,7 +15,6 @@ use wavelet_ui::{LogLine, MainWindow, MusicState, SettingsRow, SettingsSection, 
 use crate::{network, ssh, system};
 
 const SCREENSAVER_CHOICES: [u32; 6] = [1, 2, 5, 10, 30, 0];
-const SCREEN_OFF_CHOICES: [u32; 5] = [5, 15, 30, 60, 0];
 const REGIONS: [&str; 9] =
     ["Africa", "America", "Antarctica", "Asia", "Atlantic", "Australia", "Europe", "Indian", "Pacific"];
 const LOG_LINES_SHOWN: usize = 200;
@@ -350,10 +349,6 @@ fn build(page: &str) -> (String, Vec<Vec<SettingsRow>>) {
             "Screensaver".into(),
             vec![SCREENSAVER_CHOICES.iter().map(|&m| check(&m.to_string(), &minutes(m), m == settings.screensaver_minutes)).collect()],
         ),
-        "screen-off" => (
-            "Screen Off".into(),
-            vec![SCREEN_OFF_CHOICES.iter().map(|&m| check(&m.to_string(), &minutes(m), m == settings.screen_off_minutes)).collect()],
-        ),
         "wifi" => {
             let (on, networks) = with(|s| (s.wifi_on, s.networks.clone()));
             let network_row = |n: &network::Network| SettingsRow {
@@ -563,13 +558,6 @@ fn activate(window: &MainWindow, id: &str) {
         ("screensaver", _) => {
             if let Ok(value) = id.parse() {
                 update(|s| s.screensaver_minutes = value);
-                crate::show(window, &settings());
-                show(window);
-            }
-        }
-        ("screen-off", _) => {
-            if let Ok(value) = id.parse() {
-                update(|s| s.screen_off_minutes = value);
                 crate::show(window, &settings());
                 show(window);
             }

@@ -50,8 +50,6 @@ pub struct Settings {
     pub brightness: f32,
     /// Idle minutes before the screensaver; 0 = never.
     pub screensaver_minutes: u32,
-    /// Idle minutes before the screen turns off; 0 = never.
-    pub screen_off_minutes: u32,
     pub clock_24h: bool,
     /// Playback volume, 0..1, within `max_volume`.
     pub volume: f32,
@@ -75,7 +73,6 @@ impl Default for Settings {
             theme: Theme::Light,
             brightness: 1.0,
             screensaver_minutes: 5,
-            screen_off_minutes: 30,
             clock_24h: false,
             volume: 1.0,
             max_volume: 1.0,

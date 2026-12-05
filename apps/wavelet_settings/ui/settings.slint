@@ -392,20 +392,14 @@ component DisplayPage inherits PlainPage {
         x: 20px;
         y: 254px;
         width: 760px;
-        height: 128px;
+        height: 64px;
 
         Card {
             width: parent.width;
             Row {
                 title: "Screensaver";
                 value: Preferences.screensaver-label;
-                separator: true;
                 clicked => { SettingsState.open("screensaver"); }
-            }
-            Row {
-                title: "Screen Off";
-                value: Preferences.screen-off-label;
-                clicked => { SettingsState.open("screen-off"); }
             }
         }
     }
