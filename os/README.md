@@ -75,3 +75,36 @@ To see boot messages again, remove `quiet splash` and `console=tty3` from
 For debugging. **Settings → Remote Control → SSH** is off until you turn it on and set a
 password. Log in as `wavelet` with the command shown there. That user can read
 logs (`journalctl -b -u wavelet`) and network status, and cannot become root.
+
+## Software updates
+
+**Settings → General → Software Update** has two channels:
+
+- **Main:** installs the latest GitHub release, if it is signed with your key.
+- **Self-Deployed:** installs only what you send. Turn on SSH, choose this
+  channel, then run `os/deploy.sh <address>`. It builds your files as they are,
+  committed or not.
+
+Either way only the Wavelet program changes; anything in `os/` needs reflashing.
+A version that doesn't stay running is replaced by the previous one.
+
+## Releases
+
+Once, to set up signing (never commit the private key):
+
+    openssl genpkey -algorithm ed25519 -out ~/wavelet-update.key
+    openssl pkey -in ~/wavelet-update.key -pubout -out os/update-key.pub
+    gh secret set WAVELET_SIGNING_KEY < ~/wavelet-update.key
+
+Commit `os/update-key.pub`, and flash an image built with it. Keep a safe copy
+of the private key: devices accept updates signed with that key only.
+
+The release build needs your own computer as a runner: in the repository,
+**Settings → Actions → Runners → New self-hosted runner**, and give it the label
+`wavelet-builder`. The repository must be public for devices to download, so
+also require approval for workflows from outside contributors: code in a pull
+request must never run on your computer unreviewed.
+
+Then push a tag:
+
+    git tag v0.2.0 && git push origin v0.2.0

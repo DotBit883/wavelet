@@ -11,6 +11,8 @@ SupplementaryGroups=audio video
 Environment=XDG_RUNTIME_DIR=/run/user/1001
 # agl-compositor's socket is not in the user's runtime folder.
 Environment=WAYLAND_DISPLAY=/run/wayland-0
+# No title bar: there is nothing to move the window around.
+Environment=WAVELET_KIOSK=1
 # Play through the amplifier HAT.
 Environment=ALSA_CARD=sndrpihifiberry
 # The amplifier starts muted. -10 dB leaves headroom (it goes up to +24 dB);

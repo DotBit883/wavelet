@@ -20,6 +20,9 @@ agl=${AGL_DIR:-$HOME/agl-vimba}
 tag=${AGL_TAG:-vimba_22.0.1}
 branch=${WAVELET_BRANCH:-$(git -C "$repo_root" symbolic-ref --short HEAD)}
 
+# The software version: the tag, or how far past the last one.
+version=${WAVELET_VERSION:-$(git -C "$repo_root" describe --tags --always)}
+
 command -v repo >/dev/null || { echo "Install Google's 'repo' tool first." >&2; exit 1; }
 if [ -n "$(git -C "$repo_root" status --porcelain)" ]; then
     echo "Note: uncommitted changes will NOT be in the image." >&2
@@ -46,6 +49,7 @@ done
 cat > conf/wavelet.conf <<EOF
 WAVELET_SRC = "$repo_root"
 WAVELET_BRANCH = "$branch"
+WAVELET_VERSION = "$version"
 VIRTUAL-RUNTIME_net_manager = "networkmanager"
 DISTRO_FEATURES:append = " polkit wifi"
 # Hosyond 5" DSI touchscreen (800x480): driven like the official 7" display.

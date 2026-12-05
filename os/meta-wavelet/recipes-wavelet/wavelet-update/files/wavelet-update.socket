@@ -1,0 +1,11 @@
+[Unit]
+Description=Update requests from Wavelet
+
+[Socket]
+ListenStream=/run/wavelet-update.sock
+SocketUser=agl-driver
+SocketMode=0600
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

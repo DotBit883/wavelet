@@ -18,7 +18,11 @@ use ytmapi_rs::{
     YtMusic,
     auth::noauth::NoAuthToken,
     common::{AlbumID, ArtistChannelID, PlaylistID, Thumbnail, YoutubeID},
-    query::playlist::GetPlaylistTracksQuery,
+    query::{
+        SearchQuery,
+        playlist::GetPlaylistTracksQuery,
+        search::{AlbumsFilter, ArtistsFilter, FeaturedPlaylistsFilter, SongsFilter},
+    },
 };
 
 use crate::model::{Detail, Hit, HitKind, Item, Kind, SEARCH_ALBUMS, SEARCH_ARTISTS, SEARCH_SONGS, Track};
@@ -55,14 +59,14 @@ pub async fn connect() -> Result<(Api, Vec<Item>), String> {
         .iter()
         .map(|&topic| {
             let yt = yt.clone();
-            tokio::spawn(async move { yt.search_featured_playlists(topic).await })
+            tokio::spawn(async move { search_playlists(&yt, topic).await })
         })
         .collect();
-    let (hits, albums) = tokio::join!(yt.search_featured_playlists(HITS_QUERY), yt.search_albums(ALBUMS_QUERY));
+    let (hits, albums) = tokio::join!(search_playlists(&yt, HITS_QUERY), search_albums(&yt, ALBUMS_QUERY));
     // The one request that must work: it shows YouTube is reachable.
-    let hits = hits.map_err(|error| describe(&error))?;
+    let hits = hits?;
     let songs = match hits.first() {
-        Some(playlist) => read_playlist(&yt, playlist.playlist_id.get_raw()).await?,
+        Some(playlist) => read_playlist(&yt, &playlist.id).await?,
         None => Vec::new(),
     };
     let artists = find_artists(&yt, &songs).await;
@@ -71,21 +75,21 @@ pub async fn connect() -> Result<(Api, Vec<Item>), String> {
     for search in searches {
         let Ok(Ok(playlists)) = search.await else { continue };
         for playlist in playlists.into_iter().take(PLAYLISTS_PER_TOPIC) {
-            let id = playlist.playlist_id.get_raw().to_owned();
-            if items.iter().any(|item| item.id == id) {
+            if items.iter().any(|item| item.id == playlist.id) {
                 continue;
             }
+            // "YouTube Music • 42 songs": the count says the most.
+            let subtitle = playlist.details.last().map_or_else(String::new, |last| song_count(last));
             items.push(Item {
-                id,
+                id: playlist.id,
                 kind: Kind::Playlist,
                 title: playlist.title,
-                subtitle: song_count(&playlist.songs),
-                cover_id: picture(&playlist.thumbnails),
+                subtitle,
+                cover_id: playlist.cover,
             });
         }
     }
 
-    let optional = |what: &str, error: ytmapi_rs::Error| warn!("couldn't load {what}: {error}");
     items.extend(songs.iter().map(|track| Item {
         id: track.id.clone(),
         kind: Kind::Song,
@@ -94,12 +98,12 @@ pub async fn connect() -> Result<(Api, Vec<Item>), String> {
         cover_id: track.cover_id.clone(),
     }));
 
-    items.extend(albums.map_err(|e| optional("albums", e)).unwrap_or_default().into_iter().map(|album| Item {
-        id: album.album_id.get_raw().to_owned(),
+    items.extend(albums.unwrap_or_default().into_iter().map(|album| Item {
         kind: Kind::Album,
-        subtitle: album.artist,
+        subtitle: detail_at(&album, 1),
+        id: album.id,
         title: album.title,
-        cover_id: picture(&album.thumbnails),
+        cover_id: album.cover,
     }));
     items.extend(artists);
 
@@ -123,8 +127,8 @@ async fn find_artists(yt: &Arc<YtMusic<NoAuthToken>>, songs: &[Track]) -> Vec<It
         .map(|name| {
             let yt = yt.clone();
             tokio::spawn(async move {
-                let found = yt.search_artists(name.as_str()).await.ok()?;
-                found.into_iter().find(|artist| artist.artist.eq_ignore_ascii_case(&name))
+                let found = search_artists(&yt, &name).await.ok()?;
+                found.into_iter().find(|artist| artist.title.eq_ignore_ascii_case(&name))
             })
         })
         .collect();
@@ -133,10 +137,10 @@ async fn find_artists(yt: &Arc<YtMusic<NoAuthToken>>, songs: &[Track]) -> Vec<It
     for search in searches {
         if let Ok(Some(artist)) = search.await {
             artists.push(Item {
-                id: artist.browse_id.get_raw().to_owned(),
+                id: artist.id,
                 kind: Kind::Artist,
-                cover_id: picture(&artist.thumbnails),
-                title: artist.artist,
+                cover_id: artist.cover,
+                title: artist.title,
                 subtitle: "Artist".into(),
             });
         }
@@ -213,45 +217,104 @@ pub async fn album_tracks(api: &Api, album_ids: &[String]) -> Vec<Track> {
 
 pub async fn search(api: &Api, query: &str) -> Result<Vec<Hit>, String> {
     let (songs, albums, artists) = tokio::join!(
-        api.yt.search_songs(query),
-        api.yt.search_albums(query),
-        api.yt.search_artists(query),
+        search_songs(&api.yt, query),
+        search_albums(&api.yt, query),
+        search_artists(&api.yt, query),
     );
-    let mut hits: Vec<Hit> = songs
-        .map_err(|error| describe(&error))?
+    let mut hits: Vec<Hit> = songs?
         .into_iter()
         .take(SEARCH_SONGS as usize)
         .map(|song| {
-            let cover = picture(&song.thumbnails);
-            let track = track(song.video_id.get_raw(), &song.title, &song.artist, cover.clone(), &song.duration);
+            let track = song_track(&song);
             Hit {
-                id: track.id.clone(),
+                id: song.id,
                 kind: HitKind::Song,
+                subtitle: format!("Song • {}", track.artist),
                 title: song.title,
-                subtitle: format!("Song • {}", song.artist),
-                cover_id: cover,
+                cover_id: song.cover,
                 track: Some(track),
             }
         })
         .collect();
 
     hits.extend(albums.unwrap_or_default().into_iter().take(SEARCH_ALBUMS as usize).map(|album| Hit {
-        id: album.album_id.get_raw().to_owned(),
         kind: HitKind::Album,
-        subtitle: format!("Album • {}", album.artist),
+        subtitle: format!("Album • {}", detail_at(&album, 1)),
+        id: album.id,
         title: album.title,
-        cover_id: picture(&album.thumbnails),
+        cover_id: album.cover,
         track: None,
     }));
     hits.extend(artists.unwrap_or_default().into_iter().take(SEARCH_ARTISTS as usize).map(|artist| Hit {
-        id: artist.browse_id.get_raw().to_owned(),
+        id: artist.id,
         kind: HitKind::Artist,
-        title: artist.artist,
+        title: artist.title,
         subtitle: "Artist".into(),
-        cover_id: picture(&artist.thumbnails),
+        cover_id: artist.cover,
         track: None,
     }));
     Ok(hits)
+}
+
+// --- search results -------------------------------------------------------
+
+/// One search result. Read here rather than by the library's parser, which
+/// rejects every result when one lacks a part it expects.
+#[derive(Debug)]
+struct Row {
+    /// The video's id for a song, else the page's.
+    id: String,
+    title: String,
+    /// The second line, split at its dots: ["Artist", "Album", "3:45"].
+    details: Vec<String>,
+    cover: Option<String>,
+}
+
+fn detail_at(row: &Row, index: usize) -> String {
+    row.details.get(index).cloned().unwrap_or_default()
+}
+
+macro_rules! searches {
+    ($($name:ident => $filter:ident),*) => {$(
+        async fn $name(yt: &YtMusic<NoAuthToken>, text: &str) -> Result<Vec<Row>, String> {
+            let query = SearchQuery::new_filtered(text, $filter);
+            let response = yt.raw_json_query(query).await.map_err(|error| describe(&error))?;
+            let response = serde_json::from_str(&response).map_err(|_| "YouTube sent something unexpected.")?;
+            Ok(search_rows(&response))
+        }
+    )*};
+}
+
+searches!(
+    search_songs => SongsFilter,
+    search_albums => AlbumsFilter,
+    search_artists => ArtistsFilter,
+    search_playlists => FeaturedPlaylistsFilter
+);
+
+/// Every usable result on a search page; others are left out.
+fn search_rows(response: &Value) -> Vec<Row> {
+    let mut rows = Vec::new();
+    find_rows(response, "musicShelfRenderer", &mut rows);
+    rows.into_iter().filter_map(search_row).collect()
+}
+
+fn search_row(row: &Value) -> Option<Row> {
+    // A song carries its video; albums, artists and playlists open a page.
+    let id = row["playlistItemData"]["videoId"]
+        .as_str()
+        .or_else(|| row["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str())?;
+    let title = column(row, 0);
+    let details = column(row, 1).split(" • ").map(str::to_owned).filter(|part| !part.is_empty()).collect();
+    (!title.is_empty()).then(|| Row { id: id.to_owned(), title, details, cover: row_picture(row) })
+}
+
+/// "Artist • Album • 3:45", where any part but the first may be missing.
+fn song_track(row: &Row) -> Track {
+    let details: Vec<&String> = row.details.iter().filter(|part| part.as_str() != "Song").collect();
+    let artist = details.first().map_or("", |part| part.as_str());
+    let duration = details.iter().find(|part| seconds(part) > 0 && part.contains(':')).map_or("", |part| part.as_str());
+    track(&row.id, &row.title, artist, row.cover.clone(), duration)
 }
 
 // --- audio ----------------------------------------------------------------
@@ -319,22 +382,42 @@ async fn download(video_id: &str) -> Result<Vec<u8>, String> {
 /// Every playable song row in a playlist page.
 fn playlist_tracks(response: &Value) -> Vec<Track> {
     let mut rows = Vec::new();
-    find_rows(response, &mut rows);
+    // The playlist's own shelf, not any "related" ones.
+    find_rows(response, "musicPlaylistShelfRenderer", &mut rows);
     rows.into_iter().filter_map(row_track).collect()
 }
 
-/// The rows of the playlist's own shelf (not of any "related" ones).
-fn find_rows<'a>(value: &'a Value, rows: &mut Vec<&'a Value>) {
+/// The rows of every shelf of this kind.
+fn find_rows<'a>(value: &'a Value, kind: &str, rows: &mut Vec<&'a Value>) {
     match value {
-        Value::Object(map) => match map.get("musicPlaylistShelfRenderer") {
+        Value::Object(map) => match map.get(kind) {
             Some(shelf) => rows.extend(
                 shelf["contents"].as_array().into_iter().flatten().map(|row| &row["musicResponsiveListItemRenderer"]),
             ),
-            None => map.values().for_each(|value| find_rows(value, rows)),
+            None => map.values().for_each(|value| find_rows(value, kind, rows)),
         },
-        Value::Array(values) => values.iter().for_each(|value| find_rows(value, rows)),
+        Value::Array(values) => values.iter().for_each(|value| find_rows(value, kind, rows)),
         _ => {}
     }
+}
+
+/// All the text of one cell.
+fn text(cell: &Value) -> String {
+    cell["text"]["runs"].as_array().into_iter().flatten().filter_map(|run| run["text"].as_str()).collect()
+}
+
+fn column(row: &Value, index: usize) -> String {
+    text(&row["flexColumns"][index]["musicResponsiveListItemFlexColumnRenderer"])
+}
+
+fn row_picture(row: &Value) -> Option<String> {
+    let thumbnails: Vec<Thumbnail> = row["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| serde_json::from_value(t.clone()).ok())
+        .collect();
+    picture(&thumbnails)
 }
 
 fn row_track(row: &Value) -> Option<Track> {
@@ -343,19 +426,9 @@ fn row_track(row: &Value) -> Option<Track> {
         return None;
     }
     let id = row["playlistItemData"]["videoId"].as_str()?;
-    let text = |column: &Value| -> String {
-        column["text"]["runs"].as_array().into_iter().flatten().filter_map(|run| run["text"].as_str()).collect()
-    };
-    let column = |index: usize| text(&row["flexColumns"][index]["musicResponsiveListItemFlexColumnRenderer"]);
     let duration = text(&row["fixedColumns"][0]["musicResponsiveListItemFixedColumnRenderer"]);
-    let thumbnails: Vec<Thumbnail> = row["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|t| serde_json::from_value(t.clone()).ok())
-        .collect();
-    let title = column(0);
-    (!title.is_empty()).then(|| track(id, &title, &column(1), picture(&thumbnails), &duration))
+    let title = column(row, 0);
+    (!title.is_empty()).then(|| track(id, &title, &column(row, 1), row_picture(row), &duration))
 }
 
 fn track(id: &str, title: &str, artist: &str, cover: Option<String>, duration: &str) -> Track {
@@ -426,6 +499,24 @@ mod tests {
     }
 
     #[test]
+    fn one_odd_search_result_does_not_spoil_the_rest() {
+        let column = |text: &str| serde_json::json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": text}]}}});
+        let song = |id: &str, line: &str| serde_json::json!({"musicResponsiveListItemRenderer": {
+            "playlistItemData": {"videoId": id}, "flexColumns": [column("Title"), column(line)],
+        }});
+        let page = serde_json::json!({"contents": [{"musicShelfRenderer": {"contents": [
+            song("a", "Someone • Record • 3:05"),
+            song("b", "Someone"),
+            {"musicResponsiveListItemRenderer": {"flexColumns": [column("No id")]}},
+            {"continuationItemRenderer": {}},
+        ]}}]});
+        let rows = search_rows(&page);
+        assert_eq!(rows.len(), 2);
+        assert_eq!((song_track(&rows[0]).artist.as_str(), song_track(&rows[0]).seconds), ("Someone", 185));
+        assert_eq!(song_track(&rows[1]).seconds, 0);
+    }
+
+    #[test]
     fn reads_durations_and_counts() {
         assert_eq!((first_performer("A, B & C"), first_performer("Solo")), ("A", "Solo"));
         assert_eq!((seconds("3:48"), seconds("1:02:03"), seconds("?")), (228, 3723, 0));
@@ -464,11 +555,11 @@ mod tests {
     #[ignore = "needs the internet, yt-dlp and ffmpeg"]
     async fn real_youtube_search_and_download() {
         let yt = YtMusic::new_unauthenticated().await.unwrap();
-        let songs = yt.search_songs("Kevin MacLeod Sneaky Snitch").await.unwrap();
-        let song = &songs[0];
-        assert!(seconds(&song.duration) > 0, "{song:?}");
+        let songs = search_songs(&yt, "Kevin MacLeod Sneaky Snitch").await.unwrap();
+        let song = song_track(&songs[0]);
+        assert!(song.seconds > 0, "{song:?}");
 
-        let audio = fetch_audio(song.video_id.get_raw()).await.unwrap();
+        let audio = fetch_audio(&song.id).await.unwrap();
         assert!(audio.len() > 100_000);
         let length = audio.len() as u64;
         let mut decoder = rodio::Decoder::builder()

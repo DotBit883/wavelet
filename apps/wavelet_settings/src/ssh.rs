@@ -2,13 +2,9 @@
 //! (`os/meta-wavelet/recipes-wavelet/wavelet-ssh`). Elsewhere there is none and
 //! the settings don't offer SSH. Calls block, so run them off the UI thread.
 
-use std::{
-    io::{Read, Write},
-    net::Shutdown,
-    os::unix::net::UnixStream,
-    path::Path,
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
+
+use crate::helper;
 
 const SOCKET: &str = "/run/wavelet-ssh.sock";
 pub const USER: &str = "wavelet";
@@ -27,22 +23,15 @@ pub fn available() -> bool {
 }
 
 fn ask(request: &str) -> Result<State, String> {
-    let failed = |_| "Couldn't change SSH access.".to_owned();
-    let mut socket = UnixStream::connect(SOCKET).map_err(failed)?;
-    socket.set_read_timeout(Some(Duration::from_secs(20))).map_err(failed)?;
-    socket.write_all(request.as_bytes()).map_err(failed)?;
-    socket.shutdown(Shutdown::Write).map_err(failed)?;
-    let mut answer = String::new();
-    socket.read_to_string(&mut answer).map_err(failed)?;
-    parse(&answer)
+    parse(&helper::ask(SOCKET, request, Duration::from_secs(20))?)
 }
 
 fn parse(answer: &str) -> Result<State, String> {
-    match answer.trim() {
+    match answer {
         "on" => Ok(State::On),
         "off" => Ok(State::Off),
         "unset" => Ok(State::Unset),
-        other => Err(other.strip_prefix("error ").unwrap_or("Couldn't change SSH access.").to_owned()),
+        _ => Err("Couldn't change SSH access.".into()),
     }
 }
 
@@ -73,9 +62,8 @@ mod tests {
 
     #[test]
     fn reads_the_helpers_answers() {
-        assert_eq!(parse("on\n"), Ok(State::On));
-        assert_eq!(parse("unset\n"), Ok(State::Unset));
-        assert_eq!(parse("error Set an SSH password first.\n"), Err("Set an SSH password first.".into()));
+        assert_eq!(parse("on"), Ok(State::On));
+        assert_eq!(parse("unset"), Ok(State::Unset));
         assert!(parse("").is_err());
         assert!(set_password("short").is_err());
     }

@@ -1,7 +1,9 @@
+mod helper;
 mod network;
 mod pages;
 mod ssh;
 mod system;
+mod updates;
 
 use slint::{ComponentHandle, Image};
 use wavelet_config::{Preset, Settings, Theme, settings, update};

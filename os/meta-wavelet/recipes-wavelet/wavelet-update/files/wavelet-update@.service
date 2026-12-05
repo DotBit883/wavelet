@@ -1,0 +1,8 @@
+[Unit]
+Description=Update Wavelet
+
+[Service]
+ExecStart=/usr/libexec/wavelet-update
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal

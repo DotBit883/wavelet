@@ -24,6 +24,10 @@ export { BrowseTab, Category, RadioState, RadioView, StationCard }
 export enum Screen { screensaver, home, app }
 
 export component MainWindow inherits Window {
+    /// Set on the device, whose compositor draws no title bars: Wavelet would
+    /// draw one itself and lose part of the screen to it.
+    in property <bool> kiosk;
+    no-frame: root.kiosk;
     title: "wavelet";
     // Resizable, but never smaller than the 800x480 the screens are designed
     // for. (Setting `width`/`height` directly would make the size fixed.)

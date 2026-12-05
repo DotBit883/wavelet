@@ -1,0 +1,52 @@
+name: Release
+
+# Push a tag such as v0.2.0 to publish SD card images and the update devices
+# download.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  image:
+    name: Build the images
+    # An AGL build needs about 150 GB and hours, more than GitHub's own runners
+    # have. This runs on your computer: see os/README.md, "Releases".
+    runs-on: [self-hosted, wavelet-builder]
+    timeout-minutes: 720
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags, for the version
+      - name: Check the signing keys
+        env:
+          WAVELET_SIGNING_KEY: ${{ secrets.WAVELET_SIGNING_KEY }}
+        run: |
+          test -f os/update-key.pub || { echo "::error::os/update-key.pub is missing"; exit 1; }
+          test -n "$WAVELET_SIGNING_KEY" || { echo "::error::the WAVELET_SIGNING_KEY secret is missing"; exit 1; }
+      - name: Build
+        env:
+          WAVELET_VERSION: ${{ github.ref_name }}
+        run: |
+          # The build takes a branch, and a tag checkout has none.
+          git checkout -B release-build
+          rm -rf dist
+          for board in raspberrypi4 raspberrypi5; do
+            os/build.sh "$board"
+          done
+      - name: Collect and sign
+        env:
+          WAVELET_SIGNING_KEY: ${{ secrets.WAVELET_SIGNING_KEY }}
+        run: |
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$WAVELET_SIGNING_KEY" > "$key"
+          for board in raspberrypi4 raspberrypi5; do
+            WAVELET_SIGNING_KEY_FILE="$key" os/release-assets.sh "$board" dist
+          done
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Wavelet $GITHUB_REF_NAME" --generate-notes

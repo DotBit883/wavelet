@@ -1,0 +1,6 @@
+[Unit]
+Description=Install a build sent by os/deploy.sh
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/wavelet-update deploy

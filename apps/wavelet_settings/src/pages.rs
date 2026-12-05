@@ -12,7 +12,7 @@ use tracing::{Level, info, warn};
 use wavelet_config::{settings, update};
 use wavelet_ui::{LogLine, MainWindow, MusicState, SettingsRow, SettingsSection, SettingsState};
 
-use crate::{network, ssh, system};
+use crate::{network, ssh, system, updates};
 
 const SCREENSAVER_CHOICES: [u32; 6] = [1, 2, 5, 10, 30, 0];
 const REGIONS: [&str; 9] =
@@ -28,6 +28,9 @@ struct State {
     // Network facts, loaded in the background.
     wifi_on: bool,
     ssh: ssh::State,
+    channel: updates::Channel,
+    /// A newer version that was found.
+    update: Option<String>,
     networks: Vec<network::Network>,
     /// The device of the page that is open.
     device: Option<network::Device>,
@@ -168,6 +171,9 @@ fn load(window: &MainWindow) {
     if page == "remote" && ssh::available() {
         return ssh_change(window, ssh::state);
     }
+    if matches!(page.as_str(), "software-update" | "update-channel") && updates::available() {
+        return channel_change(window, updates::channel);
+    }
     let kind = match page.as_str() {
         "wifi" | "wifi-network" => "wifi",
         "ethernet" => "ethernet",
@@ -255,6 +261,40 @@ fn ssh_change(window: &MainWindow, work: impl FnOnce() -> Result<ssh::State, Str
     });
 }
 
+/// Reads or changes the update channel and shows it.
+fn channel_change(window: &MainWindow, work: impl FnOnce() -> Result<updates::Channel, String> + Send + 'static) {
+    background(window.as_weak(), work, |window, result| {
+        match result {
+            Ok(channel) => with(|s| s.channel = channel),
+            Err(message) => notice(window, message),
+        }
+        if matches!(page().as_str(), "software-update" | "update-channel") {
+            show(window);
+        }
+    });
+}
+
+fn check_for_update(window: &MainWindow) {
+    notice(window, "Checking…");
+    background(window.as_weak(), updates::check, |window, result| {
+        let message = match result {
+            Ok(found) => {
+                let message = if found.is_some() { "" } else { "Wavelet is up to date." };
+                with(|s| s.update = found);
+                message.to_owned()
+            }
+            Err(message) => {
+                warn!("update: {message}");
+                message
+            }
+        };
+        if page() == "software-update" {
+            show(window);
+            notice(window, message);
+        }
+    });
+}
+
 // --- rows -------------------------------------------------------------------------
 
 fn row(id: &str, title: &str, kind: &str) -> SettingsRow {
@@ -323,11 +363,41 @@ fn build(page: &str) -> (String, Vec<Vec<SettingsRow>>) {
     match page {
         "general" => (
             "General".into(),
-            vec![vec![
-                valued("name", "Name", "nav", &settings.device_name),
-                valued("datetime", "Date & Time", "nav", ""),
-            ]],
+            vec![
+                vec![
+                    valued("name", "Name", "nav", &settings.device_name),
+                    valued("datetime", "Date & Time", "nav", ""),
+                    valued("software-update", "Software Update", "nav", ""),
+                    valued("about", "About", "nav", ""),
+                ],
+                vec![row("restart", "Restart", "action"), row("reset", "Reset", "danger")],
+            ],
         ),
+        "software-update" => {
+            let (channel, found) = with(|s| (s.channel, s.update.clone()));
+            let mut sections = vec![vec![info_row("Software Version", system::VERSION)]];
+            if updates::available() {
+                sections.push(vec![valued("update-channel", "Update Channel", "nav", channel.name())]);
+                if channel == updates::Channel::Main {
+                    sections.push(vec![match found {
+                        Some(version) => row("install", &format!("Install {version}"), "action"),
+                        None => row("check", "Check for Updates", "action"),
+                    }]);
+                }
+            }
+            ("Software Update".into(), sections)
+        }
+        "update-channel" => {
+            let chosen = with(|s| s.channel);
+            let choice = |id: &str, channel: updates::Channel| check(id, channel.name(), channel == chosen);
+            (
+                "Update Channel".into(),
+                vec![vec![
+                    choice("main", updates::Channel::Main),
+                    choice("self", updates::Channel::SelfDeployed),
+                ]],
+            )
+        }
         "name" => ("Name".into(), vec![vec![input("name", "Name", &settings.device_name, false)]]),
         "datetime" => (
             "Date & Time".into(),
@@ -442,20 +512,13 @@ fn build(page: &str) -> (String, Vec<Vec<SettingsRow>>) {
         "ssh-password" => ("SSH Password".into(), vec![vec![input("ssh-password", "Password", "", true)]]),
         "system" => (
             "System".into(),
-            vec![
-                vec![
-                    info_row("Uptime", system::uptime()),
-                    valued("logs", "Logs", "nav", ""),
-                    valued("about", "About", "nav", ""),
-                ],
-                vec![row("restart", "Restart", "action"), row("reset", "Reset", "danger")],
-            ],
+            vec![vec![info_row("Uptime", system::uptime()), valued("logs", "Logs", "nav", "")]],
         ),
         "about" => (
             "About".into(),
             vec![vec![
                 info_row("Name", &settings.device_name),
-                info_row("Wavelet", env!("CARGO_PKG_VERSION")),
+                info_row("Software Version", system::VERSION),
                 info_row("Hostname", system::hostname()),
                 info_row("Kernel", system::kernel()),
             ]],
@@ -550,9 +613,10 @@ fn show_logs(window: &MainWindow) {
 fn activate(window: &MainWindow, id: &str) {
     let page = page();
     match (page.as_str(), id) {
-        ("general", "name" | "datetime")
+        ("general", "name" | "datetime" | "software-update" | "about")
+        | ("software-update", "update-channel")
         | ("datetime", "timezone")
-        | ("system", "logs" | "about")
+        | ("system", "logs")
         | ("remote", "remote-password" | "ssh-password") => open(window, id),
 
         ("screensaver", _) => {
@@ -633,8 +697,19 @@ fn activate(window: &MainWindow, id: &str) {
             change(window, "Applying…", true, move || network::set_ipv4(&device.connection, manual.as_ref()));
         }
 
-        ("system", "restart") => ask(window, "restart", "Restart?", "The whole device restarts, and playback stops."),
-        ("system", "reset") => ask(
+        ("software-update", "check") => check_for_update(window),
+        ("software-update", "install") => {
+            ask(window, "install", "Install Update?", "Wavelet restarts, and playback stops.");
+        }
+        ("update-channel", "main") => channel_change(window, || updates::set_channel(updates::Channel::Main)),
+        ("update-channel", "self") => ask(
+            window,
+            "self-deployed",
+            "Self-Deployed?",
+            "Anyone with your SSH password can then replace Wavelet. Updates from GitHub stop.",
+        ),
+        ("general", "restart") => ask(window, "restart", "Restart?", "The whole device restarts, and playback stops."),
+        ("general", "reset") => ask(
             window,
             "reset",
             "Reset Wavelet?",
@@ -738,6 +813,25 @@ fn confirmed(window: &MainWindow) {
         "forget" => {
             let Some(device) = with(|s| s.device.clone()) else { return };
             change(window, "Forgetting…", true, move || network::forget(&device.connection));
+        }
+        "self-deployed" => {
+            info!("update channel: self-deployed");
+            with(|s| s.update = None);
+            channel_change(window, || updates::set_channel(updates::Channel::SelfDeployed));
+        }
+        "install" => {
+            info!("installing an update");
+            notice(window, "Downloading…");
+            background(window.as_weak(), updates::install, |window, result| {
+                let message = match result {
+                    Ok(()) => "Installing. Wavelet restarts in a moment.".to_owned(),
+                    Err(message) => {
+                        warn!("update: {message}");
+                        message
+                    }
+                };
+                notice(window, message);
+            });
         }
         "restart" => {
             info!("restarting");

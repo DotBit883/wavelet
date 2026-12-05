@@ -4,6 +4,12 @@ use std::{fs, process::Command};
 
 use wavelet_ui::SystemStat;
 
+/// The release this was built from; the crate's version in a plain `cargo` build.
+pub const VERSION: &str = match option_env!("WAVELET_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 fn read(path: &str) -> String {
     fs::read_to_string(path).unwrap_or_default()
 }

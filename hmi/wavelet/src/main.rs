@@ -27,6 +27,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ];
 
     let ui = MainWindow::new()?;
+    ui.set_kiosk(std::env::var_os("WAVELET_KIOSK").is_some());
 
     // Every app connects its own logic to its own screens.
     for app in &apps {

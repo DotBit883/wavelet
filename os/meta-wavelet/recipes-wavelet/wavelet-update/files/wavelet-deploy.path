@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for a build sent by os/deploy.sh
+
+[Path]
+PathExists=/home/wavelet/deploy/wavelet
+
+[Install]
+WantedBy=multi-user.target
