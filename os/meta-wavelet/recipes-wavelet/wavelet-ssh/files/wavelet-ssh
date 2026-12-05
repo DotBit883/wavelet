@@ -27,8 +27,7 @@ start() {
 stop() {
     rm -f "$flag"
     case $(hash) in '$'*) usermod -L "$user" ;; esac
-    # A build with a debugging key for root keeps listening for that key.
-    [ -s /root/.ssh/authorized_keys ] || systemctl stop sshd.socket
+    systemctl stop sshd.socket
     # End sessions that are already open.
     pkill -KILL -u "$user"
 }

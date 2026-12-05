@@ -72,18 +72,6 @@ To see boot messages again, remove `quiet splash` and `console=tty3` from
 
 ## SSH from the settings
 
-**Settings → Remote Control → SSH** is off until you turn it on and set a
+For debugging. **Settings → Remote Control → SSH** is off until you turn it on and set a
 password. Log in as `wavelet` with the command shown there. That user can read
 logs (`journalctl -b -u wavelet`) and network status, and cannot become root.
-
-## Debugging over SSH
-
-The image accepts `root` over SSH with the key in `~/.ssh/id_ed25519.pub` of the
-computer that built it (`WAVELET_SSH_KEY` picks another). `root` has no password
-login. Connect the Pi by Ethernet, then:
-
-    ssh root@raspberrypi4-64.local
-    systemctl status agl-compositor wavelet-shell wavelet
-    journalctl -b -u agl-compositor -u wavelet-shell -u wavelet
-
-**Before giving the device to anyone, build with `WAVELET_SSH_KEY=none`.**

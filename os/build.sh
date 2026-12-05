@@ -20,17 +20,6 @@ agl=${AGL_DIR:-$HOME/agl-vimba}
 tag=${AGL_TAG:-vimba_22.0.1}
 branch=${WAVELET_BRANCH:-$(git -C "$repo_root" symbolic-ref --short HEAD)}
 
-# SSH access for debugging: root can log in with this key. "none" turns it off.
-ssh_key=${WAVELET_SSH_KEY:-$HOME/.ssh/id_ed25519.pub}
-if [ "$ssh_key" = none ]; then
-    ssh_key=
-elif [ ! -f "$ssh_key" ]; then
-    echo "No public key at $ssh_key. Set WAVELET_SSH_KEY to one, or to 'none'." >&2
-    exit 1
-else
-    ssh_key=$(realpath "$ssh_key")
-fi
-
 command -v repo >/dev/null || { echo "Install Google's 'repo' tool first." >&2; exit 1; }
 if [ -n "$(git -C "$repo_root" status --porcelain)" ]; then
     echo "Note: uncommitted changes will NOT be in the image." >&2
@@ -57,7 +46,6 @@ done
 cat > conf/wavelet.conf <<EOF
 WAVELET_SRC = "$repo_root"
 WAVELET_BRANCH = "$branch"
-WAVELET_SSH_KEY = "$ssh_key"
 VIRTUAL-RUNTIME_net_manager = "networkmanager"
 DISTRO_FEATURES:append = " polkit wifi"
 # Hosyond 5" DSI touchscreen (800x480): driven like the official 7" display.
